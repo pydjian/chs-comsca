@@ -55,8 +55,8 @@ export async function bootstrapAdmin({ setupCode, username, name, password, cycl
   const c = await sb();
   // A failed earlier attempt (e.g. wrong setup code) leaves the auth account behind, so "already registered" is fine: just sign in.
   let { data, error } = await c.auth.signUp({ email: emailFor(username), password });
-  if (error && !/already/i.test(error.message)) throw friendly(error);
-  if (!data?.session) { const r = await c.auth.signInWithPassword({ email: emailFor(username), password }); if (r.error) throw new Error('Could not sign in. If this is a new project, turn OFF "Confirm email" in Supabase while you set up (see README), and make sure the username and password match your first attempt.'); }
+  const signUpError = error;
+  if (!data?.session) { const r = await c.auth.signInWithPassword({ email: emailFor(username), password }); if (r.error) throw signUpError ? friendly(signUpError) : new Error('Could not sign in. If this is a new project, turn OFF "Confirm email" in Supabase while you set up (see README), and make sure the username and password match your first attempt.'); }
   try {
     await rpc('rpc_bootstrap_admin', { p_code: setupCode, p_username: username.trim().toLowerCase(), p_full_name: name, p_cycle_name: cycleName, p_start: startDate, p_months: months, p_policy: policy || {} });
   } catch (e) { await c.auth.signOut().catch(() => {}); throw e; }
