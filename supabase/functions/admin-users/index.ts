@@ -23,8 +23,11 @@ Deno.serve(async (req) => {
     const { data: u } = await asCaller.auth.getUser();
     if (!u?.user) return json({ error: 'Not signed in.' }, 401);
     const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-    const { data: me } = await admin.from('profiles').select('id, role, status').eq('id', u.user.id).maybeSingle();
-    if (!me || me.role !== 'admin' || me.status !== 'active') return json({ error: 'Only an administrator can do this.' }, 403);
+    // Ask the database (as the caller) what role they hold; it only answers for an active account.
+    const { data: role, error: roleErr } = await asCaller.rpc('app_role');
+    if (roleErr) return json({ error: 'Could not check your role: ' + roleErr.message }, 500);
+    if (role !== 'admin') return json({ error: 'Only an administrator can do this.' }, 403);
+    const me = { id: u.user.id };
 
     const body = await req.json();
     const password = String(body.password ?? '');
@@ -45,7 +48,7 @@ Deno.serve(async (req) => {
     }
 
     if (body.action === 'reset_password') {
-      const { data: target } = await admin.from('profiles').select('id').eq('id', body.userId).maybeSingle();
+      const { data: target } = await asCaller.from('profiles').select('id').eq('id', body.userId).maybeSingle();
       if (!target) return json({ error: 'User not found.' }, 404);
       const { error } = await admin.auth.admin.updateUserById(body.userId, { password });
       if (error) return json({ error: error.message }, 400);
