@@ -1,0 +1,238 @@
+// End-to-end: the real UI in Chromium → mock Supabase client → the real migrations in PGlite.
+import { PGlite, types } from '@electric-sql/pglite';
+import { readFileSync, readdirSync, mkdirSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(here, '..', '..');
+const OUT = process.env.SHOTS || '/tmp/comsca-shots/'; mkdirSync(OUT, { recursive: true });
+
+const db = new PGlite({ parsers: {
+  [types.DATE]: v => v, [types.INT8]: v => Number(v), [types.NUMERIC]: v => v,
+  [types.TIMESTAMPTZ]: v => v.replace(' ', 'T').replace(/\+00$/, '+00:00'), [types.TIMESTAMP]: v => v.replace(' ', 'T') } });
+await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin; create schema auth;
+  create table auth.users (id uuid primary key default gen_random_uuid());
+  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  grant usage on schema public to anon, authenticated, service_role; grant usage on schema auth to authenticated;`);
+for (const f of readdirSync(path.join(root, 'supabase', 'migrations')).sort()) await db.exec(readFileSync(path.join(root, 'supabase', 'migrations', f), 'utf8'));
+await db.exec(`insert into app_setup values ('one-time-setup-code')`);
+
+/* ---- fake Supabase back end, serialised so role switches cannot interleave ---- */
+const accounts = new Map();   // email -> {id, password}
+let lock = Promise.resolve();
+const serial = fn => (lock = lock.then(fn, fn));
+const clean = x => JSON.parse(JSON.stringify(x, (k, v) => (typeof v === 'bigint' ? Number(v) : v)));
+async function asRole(userId, fn) {
+  await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [userId || '']);
+  await db.exec(userId ? 'set role authenticated' : 'set role anon');
+  try { return await fn(); } finally { await db.exec('reset role'); }
+}
+const newAuthUser = async (email, password) => { if (accounts.has(email)) throw new Error('User already registered'); const id = (await db.query('insert into auth.users default values returning id')).rows[0].id; accounts.set(email, { id, password }); return id; };
+const api = {
+  signUp: (email, password) => newAuthUser(email, password).then(id => ({ id }), e => ({ error: e.message })),
+  signIn: async (email, password) => { const a = accounts.get(email); return a && a.password === password ? { id: a.id } : { error: 'Invalid login credentials' }; },
+  setPassword: async (id, password) => { for (const a of accounts.values()) if (a.id === id) a.password = password; return {}; },
+  select: async (table, q, userId) => {
+    if (!/^[a-z_]+$/.test(table) || !/^[a-z_*, ]+$/.test(q.cols)) return { error: 'bad query' };
+    try {
+      return await asRole(userId, async () => {
+        const where = q.eq ? ` where ${q.eq[0].replace(/[^a-z_]/g, '')} = $1` : '';
+        const ord = q.order ? ` order by ${q.order.replace(/[^a-z_]/g, '')}` : '';
+        const r = await db.query(`select ${q.cols} from public.${table}${where}${ord} offset ${q.range[0]} limit ${q.range[1] - q.range[0] + 1}`, q.eq ? [q.eq[1]] : []);
+        return { data: clean(r.rows) };
+      });
+    } catch (e) { return { error: e.message }; }
+  },
+  rpc: async (name, args, userId) => {
+    if (!/^[a-z_]+$/.test(name)) return { error: 'bad function' };
+    try {
+      return await asRole(userId, async () => {
+        const set = (await db.query(`select proretset from pg_proc where proname = $1 and pronamespace = 'public'::regnamespace`, [name])).rows[0]?.proretset;
+        const keys = Object.keys(args); const vals = keys.map(k => (args[k] !== null && typeof args[k] === 'object' ? JSON.stringify(args[k]) : args[k]));
+        const call = `public.${name}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')})`;
+        const r = await db.query(set ? `select * from ${call}` : `select ${call} as r`, vals);
+        return { data: clean(set ? r.rows : r.rows[0].r) };
+      });
+    } catch (e) { return { error: e.message }; }
+  },
+  fn: async (name, body, userId) => {                      // stand-in for the admin-users Edge Function
+    try {
+      const me = (await db.query(`select id, role, status from public.profiles where id = $1`, [userId])).rows[0];
+      if (!me || me.role !== 'admin' || me.status !== 'active') return { error: 'Only an administrator can do this.' };
+      if (String(body.password || '').length < 10) return { error: 'Password must be at least 10 characters.' };
+      if (body.action === 'create') {
+        const email = `${body.username.trim().toLowerCase()}@comsca.app`;
+        let id; try { id = await newAuthUser(email, body.password); } catch { return { error: 'That username is taken.' }; }
+        try { await db.query(`select public.internal_create_profile($1,$2,$3,$4,$5,$6)`, [id, body.username, body.name, body.role, body.memberId || null, me.id]); }
+        catch (e) { accounts.delete(email); await db.query('delete from auth.users where id = $1', [id]); return { error: e.message }; }
+        return { data: { id } };
+      }
+      if (body.action === 'reset_password') { await api.setPassword(body.userId, body.password); await db.query(`select public.internal_audit($1,'user.password_reset',$2)`, [me.id, JSON.stringify({ user_id: body.userId })]); return { data: { ok: true } }; }
+      return { error: 'Unknown action.' };
+    } catch (e) { return { error: e.message }; }
+  },
+};
+
+/* ---- static server ---- */
+const server = createServer((req, res) => {
+  const p = decodeURIComponent(new URL(req.url, 'http://x').pathname); const file = path.join(root, p === '/' ? 'index.html' : p);
+  if (!file.startsWith(root)) { res.writeHead(403); return res.end(); }
+  try { const body = readFileSync(file); const ext = path.extname(file);
+    res.writeHead(200, { 'Content-Type': { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/json' }[ext] || 'application/octet-stream' }); res.end(body);
+  } catch { res.writeHead(404); res.end('not found'); }
+});
+await new Promise(r => server.listen(8741, r)); const BASE = 'http://localhost:8741/';
+
+/* ---- browser ---- */
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 }, serviceWorkers: 'block' });
+const p = await ctx.newPage(); const errs = [];
+p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); }); p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+for (const n of Object.keys(api)) await p.exposeFunction('__' + n, (...a) => serial(() => api[n](...a)));
+await p.route('**/js/config.js', r => r.fulfill({ contentType: 'text/javascript', body: `export const SUPABASE_URL='http://mock.local'; export const SUPABASE_ANON_KEY='anon'; export const USERNAME_DOMAIN='comsca.app';` }));
+await p.route(u => u.href.includes('supabase-js'), r => r.fulfill({ contentType: 'text/javascript', body: readFileSync(path.join(here, 'mock-supabase.js'), 'utf8') }));
+
+let pass = 0, fail = 0;
+const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(ok ? '  ok  ' : '  FAIL', name, ok ? '' : extra); };
+const q1 = async (sql, params = []) => (await db.query(sql, params)).rows[0];
+// poll the database until a condition holds (the UI posts asynchronously, so fixed sleeps are flaky)
+const until = async (sql, pred = r => r, ms = 10000) => { const t = Date.now(); for (;;) { const r = (await db.query(sql)).rows[0]; if (r && pred(r)) return r; if (Date.now() - t > ms) return r; await new Promise(x => setTimeout(x, 150)); } };
+const quiet = () => p.addStyleTag({ content: '*{animation:none!important;transition:none!important}' });
+const go = async h => { await p.goto(BASE + 'index.html#/' + h); await p.reload(); await p.waitForSelector('.shell'); await quiet(); await p.waitForTimeout(500); };
+const login = async (u, pw) => { await p.evaluate(() => sessionStorage.clear()); await p.goto(BASE + 'index.html'); await p.waitForSelector('#loginForm'); await p.fill('[name=username]', u); await p.fill('[name=pin]', pw); await p.click('button[type=submit]'); await p.waitForSelector('.shell'); await quiet(); await p.waitForTimeout(500); };
+const navs = async () => (await p.$$eval('#nav .navlink', a => a.map(x => x.textContent.trim().replace(/\s*\d+$/, '')))).join('|');
+const PW = 'correct horse battery';
+
+console.log('\nSetup wizard');
+await p.goto(BASE + 'index.html'); await p.waitForSelector('#setupForm', { timeout: 8000 }).catch(async e => { console.log('BODY:', (await p.textContent('body')).slice(0, 400)); console.log('ERRS:', errs); throw e; });
+await p.fill('[name=startDate]', '2026-10-01'); await p.fill('[name=months]', '1'); await p.click('button[type=submit]');
+await p.waitForSelector('[name=shareValue]'); await p.click('button[type=submit]');
+await p.waitForSelector('[name=adminName]');
+await p.fill('[name=setupCode]', 'wrong-code-12345'); await p.fill('[name=adminName]', 'Juana Dela Cruz'); await p.fill('[name=username]', 'admin'); await p.fill('[name=pin]', PW); await p.fill('[name=pin2]', PW);
+await p.click('button[type=submit]'); await p.waitForSelector('#setupErr:not(:empty)');
+check('wrong setup code is refused', /Wrong setup code/.test(await p.textContent('#setupErr')));
+await p.fill('[name=setupCode]', 'one-time-setup-code'); await p.fill('[name=pin]', PW); await p.fill('[name=pin2]', PW);
+await p.screenshot({ path: OUT + '01-setup3.png' });
+await p.click('button[type=submit]'); await p.waitForSelector('.sidebar', { timeout: 15000 }); await quiet(); await p.waitForTimeout(500);
+check('setup creates admin and lands on dashboard', (await p.evaluate(() => location.hash)) === '#/dashboard');
+await p.screenshot({ path: OUT + '02-dash-empty.png' });
+
+console.log('\nSeed through the app\'s own functions');
+await p.evaluate(async () => {
+  const A = await import('/js/auth.js'), D = await import('/js/domain.js');
+  await A.createUser({ name: 'Second Admin', username: 'admin2', password: 'second admin pass', role: 'admin' });
+  await A.createUser({ name: 'Tess Treasurer', username: 'tess', password: 'tess treasurer pw', role: 'treasurer' });
+  await A.createUser({ name: 'Aldo Auditor', username: 'aldo', password: 'aldo auditor pw1', role: 'auditor' });
+  const names = ['Maria Santos', 'Jose Rizal', 'Ana Reyes', 'Pedro Cruz', 'Liza Mendoza', 'Carlo Bautista', 'Rosa Garcia', 'Miguel Torres', 'Elena Flores', 'Ramon Diaz', 'Grace Lim', 'Noel Aquino'];
+  const ids = [];
+  for (let i = 0; i < names.length; i++) ids.push(await D.createMember({ memberNo: 'M-' + String(i + 1).padStart(3, '0'), name: names[i], contact: '0917 000 00' + i }));
+  await A.createUser({ name: 'Maria Santos', username: 'm001', password: 'maria member pass', role: 'member', memberId: ids[0] });
+  for (const d of ['2026-10-05', '2026-10-12', '2026-10-19', '2026-10-26']) for (let i = 0; i < ids.length; i++)
+    await D.recordContribution({ memberId: ids[i], amount: 50000 + (i % 4) * 50000, method: 'cash', date: d });
+  await D.recordContribution({ memberId: ids[1], amount: 200000, method: 'digital', channel: 'GCash', ref: 'GC123', date: '2026-10-26' });
+  const l = await D.createLoan({ memberId: ids[3], principal: 50000, termMonths: 3, purpose: 'Medical' });
+  await D.approveLoan(l); await D.disburseLoan(l, { method: 'cash' });
+  const due = await D.loanDue(l); await D.recordRepayment({ loanId: l, amount: due.total, method: 'cash' });
+});
+check('48 contributions + digital one posted', (await q1(`select count(*)::int n from savings_transactions`)).n === 49);
+check('loan seeded, released and fully repaid', (await q1(`select status from loans`)).status === 'closed');
+
+console.log('\nMember self-service loan request');
+await login('m001', 'maria member pass');
+check('member nav is My Account only', (await navs()) === 'My Account', await navs());
+await p.click('[data-tab=overview]').catch(() => {}); await p.waitForSelector('#reqLoan'); await p.screenshot({ path: OUT + '03-portal.png', fullPage: true });
+await p.click('#reqLoan'); await p.waitForSelector('.modal'); await p.fill('.modal [name=amount]', '1,000.00'); await p.fill('.modal [name=term]', '6'); await p.fill('.modal [name=purpose]', 'Tuition');
+await p.screenshot({ path: OUT + '04-request.png' }); await p.click('.modal .btn.primary'); await p.waitForTimeout(800); 
+const req = await until(`select status, requested_by_member rbm, principal, rate_pct from loans where purpose='Tuition'`);
+check('member request stored as pending, by_member, frozen policy rate', req && req.status === 'pending' && req.rbm === true && Number(req.rate_pct) === 2, JSON.stringify(req));
+await go('members'); check('member cannot open Members (redirected)', (await p.evaluate(() => location.hash)) === '#/me');
+
+console.log('\nTreasurer: approve → release → repay');
+await login('tess', 'tess treasurer pw');
+check('treasurer nav', (await navs()) === 'Dashboard|Members|Collections|Loans|Reports', await navs());
+await go('loans?stage=pending'); await p.click('tr.click'); await p.waitForSelector('.drawer'); await p.screenshot({ path: OUT + '05-loan-drawer.png' });
+await p.click('[data-approve]'); await p.click('.modal .btn.primary'); await p.waitForTimeout(900);
+check('loan approved', (await until(`select status from loans where purpose='Tuition'`, r => r.status === 'approved')).status === 'approved');
+await go('loans?stage=approved'); await p.click('[data-act=release]'); await p.waitForSelector('.modal'); await p.waitForTimeout(300); await p.screenshot({ path: OUT + '06-release.png' });
+await p.click('.modal .btn.gold'); await p.waitForTimeout(900); await p.screenshot({ path: OUT + '07-released.png' }); await p.click('.modal .btn.primary'); await p.waitForTimeout(500);
+check('loan released with 6 instalments', (await until(`select count(*)::int n from loan_installments i join loans l on l.id=i.loan_id where l.purpose='Tuition'`, r => r.n === 6)).n === 6);
+await go('loans?stage=active'); await p.click('[data-act=repay]'); await p.waitForSelector('.modal'); await p.screenshot({ path: OUT + '08-repay.png' });
+await p.click('.modal .chip:last-of-type'); await p.click('.modal .btn.primary'); await p.waitForTimeout(1000); await p.screenshot({ path: OUT + '09-repaid.png' }); await p.click('.modal .btn.primary'); await p.waitForTimeout(500);
+check('loan fully repaid and closed', (await until(`select status from loans where purpose='Tuition'`, r => r.status === 'closed')).status === 'closed');
+
+console.log('\nCollections (single entry + duplicate-submit safety)');
+await go('collections'); await p.click('[data-tab=entry]'); await p.waitForTimeout(300);
+await p.click('#mp input[role=combobox]'); await p.keyboard.type('rosa'); await p.keyboard.press('Enter'); await p.fill('[name=amount]', '150');
+await p.check('input[name=method][value=digital]', { force: true }); await p.click('#entrySubmit'); await p.waitForTimeout(300);
+check('digital entry without reference is refused', /reference/i.test(await p.textContent('#entryErr')));
+await p.fill('[name=ref]', 'GC999'); await p.click('#entrySubmit'); await p.waitForSelector('.receipt'); await p.screenshot({ path: OUT + '10-receipt.png' });
+check('digital contribution posted once', (await q1(`select count(*)::int n from savings_transactions where reference='GC999'`)).n === 1);
+
+console.log('\nExpenses & reversals in the UI');
+await go('collections'); await p.click('[data-tab=expenses]'); await p.waitForSelector('#xf');
+await p.fill('#xf [name=amount]', '25.00'); await p.fill('#xf [name=memo]', 'Printing of receipts'); await p.click('#xf button[type=submit]'); await p.waitForTimeout(900);
+check('small expense posted straight away', (await until(`select status from expenses where memo='Printing of receipts'`))?.status === 'posted');
+await p.click('[data-tab=expenses]').catch(() => {}); await p.fill('#xf [name=amount]', '6,000.00'); await p.fill('#xf [name=memo]', 'Chairs for hall'); await p.click('#xf button[type=submit]'); await p.waitForTimeout(900);
+check('large expense waits for a second officer', (await until(`select status from expenses where memo='Chairs for hall'`))?.status === 'pending');
+await p.screenshot({ path: OUT + '10b-expenses.png', fullPage: true });
+check('requester sees no Approve button', (await p.$$('[data-xapp]')).length === 0);
+await login('admin', PW); await go('collections'); await p.click('[data-tab=expenses]'); await p.waitForSelector('[data-xapp]'); await p.click('[data-xapp]'); await p.waitForTimeout(900);
+check('other officer approves → posted', (await until(`select status from expenses where memo='Chairs for hall'`, r => r.status === 'posted'))?.status === 'posted');
+await p.click('[data-tab=expenses]').catch(() => {}); await p.click('[data-xrev]:last-of-type').catch(() => {});
+await p.waitForSelector('.modal', { timeout: 3000 }).catch(() => {});
+if (await p.$('.modal [name=why]')) { await p.fill('.modal [name=why]', 'Purchase cancelled by supplier'); await p.click('.modal .btn.danger'); await p.waitForTimeout(900); }
+check('expense reversed with a reason', (await until(`select count(*)::int n from expenses where status='reversed'`, r => r.n >= 1)).n >= 1);
+await go('collections'); await p.click('[data-tab=history]'); await p.waitForSelector('[data-rev]'); await p.click('[data-rev]'); await p.waitForSelector('.modal');
+await p.fill('.modal [name=why]', 'Entered under wrong member'); await p.click('.modal .btn.danger'); await p.waitForTimeout(900);
+check('savings entry reversed from History', (await until(`select count(*)::int n from savings_transactions where reversed_at is not null`, r => r.n === 1)).n === 1);
+// reverse a loan payment: open a fresh loan, pay part, reverse it
+const mid = (await q1(`select id from members where member_no='M-005'`)).id;
+await p.evaluate(async id => { const D = await import('/js/domain.js'); const l = await D.createLoan({ memberId: id, principal: 40000, termMonths: 2, purpose: 'Test' }); await D.approveLoan(l); await D.disburseLoan(l, { method: 'cash' }); await D.recordRepayment({ loanId: l, amount: 10000, method: 'cash' }); }, mid);
+await go('loans?stage=active'); await p.click('tr.click'); await p.waitForSelector('[data-revpay]'); await p.screenshot({ path: OUT + '10c-loan-payments.png' });
+await p.click('[data-revpay]'); await p.waitForSelector('.modal'); await p.fill('.modal [name=why]', 'Recorded against the wrong loan'); await p.click('.modal .btn.danger'); await p.waitForTimeout(1200);
+check('loan payment reversed from the loan drawer', (await until(`select count(*)::int n from repayment_reversals`, r => r.n === 1)).n === 1);
+await p.evaluate(async () => { const D = await import('/js/domain.js'); const l = (await D.listLoans({ status: 'active' }))[0]; const due = await D.loanDue(l.id); await D.recordRepayment({ loanId: l.id, amount: due.total, method: 'cash' }); });
+check('test loan settled again before closing the cycle', (await q1(`select count(*)::int n from loans where status='active'`)).n === 0);
+
+console.log('\nAdmin: policy two-person rule');
+await login('admin', PW); await go('settings?tab=policy');
+await p.fill('[name=loanInterestRatePct]', '3'); await p.click('#pf button[type=submit]'); await p.waitForSelector('.modal'); await p.screenshot({ path: OUT + '11-propose.png' });
+await p.click('.modal .btn.primary'); await p.waitForTimeout(900); await p.waitForSelector('[data-app], .tint'); await p.screenshot({ path: OUT + '12-pending.png', fullPage: true });
+check('proposal is pending, not in force', (await q1(`select count(*)::int n from policy_versions where status='pending'`)).n === 1 && (await q1(`select values->>'loan_rate_pct' r from policy_versions where status='approved'`)).r === '2');
+check('proposer has no Approve button', (await p.$$('[data-app]')).length === 0);
+await login('admin2', 'second admin pass'); await go('settings?tab=policy'); await p.click('[data-app]'); await p.waitForTimeout(900);
+check('second admin approves → in force', (await q1(`select count(*)::int n from policy_versions where status='approved'`)).n === 2);
+
+console.log('\nAdmin: close cycle & pay share-out');
+await login('admin', PW); await go('settings?tab=cycles'); await p.click('#closeCycle'); await p.waitForSelector('.modal'); await p.waitForTimeout(500); await p.screenshot({ path: OUT + '13-close-wizard.png' });
+await p.check('.modal [name=ack]'); await p.fill('.modal [name=word]', 'CLOSE'); await p.click('.modal .btn.danger'); await p.waitForTimeout(1500);
+const cyc = await q1(`select status, net_income, dividend_pool from cycles order by start_date limit 1`);
+const sh = await q1(`select coalesce(sum(share),0)::bigint s, count(*)::int n from dividends`);
+check('cycle closed with a pool', cyc.status === 'closed' && Number(cyc.dividend_pool) > 0, JSON.stringify(cyc));
+check('member shares add up to the pool exactly', Number(sh.s) === Number(cyc.dividend_pool), `${sh.s} vs ${cyc.dividend_pool}`);
+await go('settings?tab=cycles'); await p.screenshot({ path: OUT + '14-shareout.png', fullPage: true });
+await p.click('#payAll'); await p.waitForSelector('.modal'); await p.click('.modal .btn.primary'); await p.waitForTimeout(2500);
+check('all dividends paid', (await q1(`select count(*)::int n from dividends where paid_at is null`)).n === 0);
+
+console.log('\nOversight views');
+await login('aldo', 'aldo auditor pw1'); check('auditor nav', (await navs()) === 'Dashboard|Reports|Audit', await navs());
+await go('audit'); await p.screenshot({ path: OUT + '15-audit.png', fullPage: true });
+check('audit page shows intact chains', /All integrity checks passed/.test(await p.textContent('body')));
+await go('reports'); await p.screenshot({ path: OUT + '16-reports.png' });
+await login('admin', PW); await go('settings?tab=data'); await p.click('#verify'); await p.waitForTimeout(1200); await p.screenshot({ path: OUT + '17-data.png' });
+check('integrity check from Settings passes', /All good/.test(await p.textContent('#vr')));
+await go('dashboard'); await p.screenshot({ path: OUT + '18-dash.png', fullPage: true });
+await p.setViewportSize({ width: 390, height: 800 }); await go('dashboard'); await p.screenshot({ path: OUT + '19-mobile-dash.png' });
+await login('m001', 'maria member pass'); await p.screenshot({ path: OUT + '20-mobile-portal.png' });
+
+const v = await q1(`select (public.rpc_verify_integrity()->>'ok') ok`).catch(() => null);
+const bal = await q1(`select sum(debit_total)::bigint d, sum(credit_total)::bigint c from account_balances`);
+check('ledger balances (debits = credits)', Number(bal.d) === Number(bal.c));
+console.log('\nBrowser console errors:', JSON.stringify(errs.filter(e => !/favicon|Failed to load resource/.test(e))));
+check('no console errors', errs.filter(e => !/favicon|Failed to load resource/.test(e)).length === 0);
+console.log(`\n${pass} passed, ${fail} failed. Screenshots in ${OUT}`);
+await browser.close(); server.close(); process.exit(fail ? 1 : 0);

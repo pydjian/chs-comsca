@@ -1,0 +1,272 @@
+/* Application shell: bootstrap, role-aware router, navigation, connectivity, auto-lock. */
+
+import { esc, toast, h, icon, initials, modal, skeleton } from './ui.js';
+import { restoreSession, session, logout, can, touchSession, ROLES } from './auth.js';
+import { isSetupComplete, activeCycle } from './domain.js';
+import { invalidate } from './db.js';
+import { resetLedgerCache } from './ledger.js';
+import { isConfigured } from './supa.js';
+import { pipelineCounts } from './queries.js';
+import { renderSetup, renderLogin } from './views/auth.js';
+import { renderDashboard } from './views/dashboard.js';
+import { renderPortal } from './views/portal.js';
+import { renderMembers } from './views/members.js';
+import { renderCollections } from './views/collections.js';
+import { renderLoans } from './views/loans.js';
+import { renderReports } from './views/reports.js';
+import { renderAudit } from './views/audit.js';
+import { renderSettings } from './views/settings.js';
+
+const IDLE_LIMIT_MS = 10 * 60_000;
+const IDLE_WARN_MS = 60_000;
+
+const isStaff = u => ['admin', 'treasurer', 'auditor'].includes(u.role);
+const ROUTES = [
+  { path: '#/dashboard',   label: 'Dashboard',   icon: 'dashboard', group: 'Overview',       render: renderDashboard,   allow: isStaff },
+  { path: '#/me',          label: 'My Account',  icon: 'user',      group: 'Overview',       render: renderPortal,      allow: u => u.role === 'member' },
+  { path: '#/members',     label: 'Members',     icon: 'users',     group: 'Operations',     render: renderMembers,     allow: () => can('member.manage') },
+  { path: '#/collections', label: 'Collections', icon: 'banknote',  group: 'Operations',     render: renderCollections, allow: () => can('tx.post') },
+  { path: '#/loans',       label: 'Loans',       icon: 'landmark',  group: 'Operations',     render: renderLoans,       allow: () => can('loan.prepare') },
+  { path: '#/reports',     label: 'Reports',     icon: 'file',      group: 'Oversight',      render: renderReports,     allow: () => can('report.view') },
+  { path: '#/audit',       label: 'Audit',       icon: 'shield',    group: 'Oversight',      render: renderAudit,       allow: () => can('audit.view') },
+  { path: '#/settings',    label: 'Settings',    icon: 'sliders',   group: 'Administration', render: renderSettings,
+    allow: () => can('policy.manage') || can('cycle.manage') || can('user.manage') },
+];
+
+const app = document.getElementById('app');
+let idleTimer = null, warnTimer = null, warnToast = null;
+let renderToken = 0;
+
+const allowedRoutes = () => { const u = session(); return u ? ROUTES.filter(r => r.allow(u)) : []; };
+const homeFor = u => (u.role === 'member' ? '#/me' : '#/dashboard');
+
+/* ---------------- Idle auto-lock ---------------- */
+
+function resetIdleTimer() {
+  clearTimeout(idleTimer); clearTimeout(warnTimer);
+  warnToast?.remove(); warnToast = null;
+  if (!session()) return;
+  warnTimer = setTimeout(() => {
+    warnToast = toast('You will be signed out in 1 minute due to inactivity.', 'warn', { action: { label: 'Stay signed in', onClick: resetIdleTimer } });
+  }, IDLE_LIMIT_MS - IDLE_WARN_MS);
+  idleTimer = setTimeout(() => {
+    logout().then(boot).then(() => toast('Signed out after 10 minutes of inactivity.', 'info'));
+  }, IDLE_LIMIT_MS);
+}
+['click', 'keydown', 'touchstart', 'pointerdown'].forEach(evt =>
+  window.addEventListener(evt, () => { if (session()) { touchSession(); resetIdleTimer(); } }, { passive: true }));
+
+/* ---------------- Connectivity ---------------- */
+
+function paintConnectivity() {
+  const el = document.getElementById('conn');
+  if (!el) return;
+  const on = navigator.onLine;
+  el.className = 'pill' + (on ? '' : ' offline');
+  el.title = on ? 'Connected. Records are saved to the secure online database.' : 'No internet connection. Changes cannot be saved until you reconnect.';
+  el.innerHTML = on ? `<span class="dot"></span>Online` : `${icon('wifioff', 14)}Offline · cannot save`;
+}
+window.addEventListener('online', () => { paintConnectivity(); toast('Back online.', 'success'); });
+window.addEventListener('offline', () => { paintConnectivity(); toast('You are offline. Nothing can be saved until the connection returns.', 'warn'); });
+
+/* ---------------- Shell ---------------- */
+
+async function signOut() {
+  await logout();
+  boot();
+}
+window.addEventListener('comsca:session-expired', async () => {
+  if (!session()) return;
+  await logout(); await boot(); toast('Your session expired. Please sign in again.', 'warn');
+});
+
+function buildShell() {
+  const user = session();
+  app.innerHTML = `
+    <a class="skip" href="#view">Skip to content</a>
+    <div class="shell">
+      <aside class="sidebar" aria-label="Primary">
+        <div class="brand"><div class="mark">₱</div><div><b>CoMSCA</b><span>Cabalinadan High School</span></div></div>
+        <nav id="nav" aria-label="Main"></nav>
+        <div class="me">
+          <span class="avatar" aria-hidden="true">${esc(initials(user.name))}</span>
+          <div class="who"><b>${esc(user.name)}</b><span>${esc(ROLES[user.role])}</span></div>
+          <button class="icon-btn" id="signOut" aria-label="Sign out" title="Sign out">${icon('logout', 18)}</button>
+        </div>
+      </aside>
+      <div class="main-col">
+        <header class="topbar">
+          <div class="brand-m"><span class="mark">₱</span>CoMSCA</div>
+          <div class="spacer"></div>
+          <span id="conn" class="pill" role="status"></span>
+          <span id="cyclePill"></span>
+        </header>
+        <main class="page" id="view" tabindex="-1"></main>
+      </div>
+    </div>
+    <nav class="bottom-nav" id="bottomNav" aria-label="Main"></nav>`;
+  document.getElementById('signOut').addEventListener('click', signOut);
+  paintConnectivity();
+  refreshShell();
+}
+
+async function refreshShell() {
+  const user = session();
+  if (!user) return;
+  const routes = allowedRoutes();
+  const [cycle, counts] = await Promise.all([activeCycle(), pipelineCounts()]);
+
+  // Badge on Loans: what *this* user is expected to act on.
+  const badges = {
+    '#/loans': (can('loan.approve') ? counts.pending : 0) + (can('tx.post') ? counts.approved : 0),
+  };
+
+  const groups = [...new Set(routes.map(r => r.group))];
+  const nav = document.getElementById('nav');
+  if (!nav) return;
+  nav.innerHTML = groups.map(g => `
+    <div class="nav-label">${esc(g)}</div>
+    ${routes.filter(r => r.group === g).map(r => `
+      <a class="navlink" href="${r.path}" data-route="${r.path}">${icon(r.icon, 19)}<span>${esc(r.label)}</span>
+        ${badges[r.path] ? `<span class="nav-badge" aria-label="${badges[r.path]} need action">${badges[r.path]}</span>` : ''}</a>`).join('')}`).join('');
+
+  // Mobile bottom navigation: first four destinations + "More".
+  const primary = routes.slice(0, routes.length > 5 ? 4 : routes.length);
+  const rest = routes.slice(primary.length);
+  const bn = document.getElementById('bottomNav');
+  bn.innerHTML = primary.map(r => `
+    <a href="${r.path}" data-route="${r.path}">${icon(r.icon, 22)}<span>${esc(r.label)}</span>
+      ${badges[r.path] ? `<span class="nav-badge">${badges[r.path]}</span>` : ''}</a>`).join('') +
+    `<button type="button" id="moreBtn">${icon('menu', 22)}<span>More</span></button>`;
+  bn.querySelector('#moreBtn').addEventListener('click', () => openMore(rest));
+
+  const pill = document.getElementById('cyclePill');
+  if (pill) {
+    const canCycle = can('cycle.manage');
+    pill.innerHTML = cycle
+      ? `<a class="pill hide-m" ${canCycle ? 'href="#/settings?tab=cycles"' : ''}>${icon('calendar', 14)}${esc(cycle.name)}</a>`
+      : `<a class="pill warn" ${canCycle ? 'href="#/settings?tab=cycles"' : ''}>${icon('warn', 14)}No active cycle</a>`;
+  }
+  markActive();
+}
+
+function openMore(rest) {
+  const user = session();
+  modal({
+    title: user.name, subtitle: esc(ROLES[user.role]), size: 'sm',
+    body: `<div class="stack-sm">
+      ${rest.map(r => `<a class="btn block" style="justify-content:flex-start" href="${r.path}" data-go>${icon(r.icon, 18)}${esc(r.label)}</a>`).join('')}
+      <button type="button" class="btn block outline-danger" data-out style="justify-content:flex-start">${icon('logout', 18)}Sign out</button></div>`,
+    actions: [{ label: 'Close' }],
+  });
+  document.querySelectorAll('.modal [data-go]').forEach(a => a.addEventListener('click', () => document.querySelector('.modal [data-close]')?.click()));
+  document.querySelector('.modal [data-out]')?.addEventListener('click', () => { document.querySelector('.modal [data-close]')?.click(); signOut(); });
+}
+
+function markActive() {
+  const { path } = parseHash();
+  document.querySelectorAll('[data-route]').forEach(a => {
+    if (a.dataset.route === path) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+}
+
+/* ---------------- Router ---------------- */
+
+function parseHash() {
+  const raw = location.hash || '';
+  const [path, qs = ''] = raw.split('?');
+  return { path, params: new URLSearchParams(qs) };
+}
+
+async function route() {
+  const user = session();
+  if (!user) return boot();
+  invalidate(); resetLedgerCache();      // always show the database's current state, not a stale copy
+  const view = document.getElementById('view');
+  if (!view) return boot();
+
+  const { path, params } = parseHash();
+  const routes = allowedRoutes();
+  let def = routes.find(r => r.path === path);
+  if (!def) {
+    // Unknown or forbidden → send to the role's home instead of a dead end.
+    const home = homeFor(user);
+    if (path && path !== home && ROUTES.some(r => r.path === path)) toast('You do not have access to that section.', 'warn');
+    if (location.hash !== home) { location.hash = home; return; }
+    def = routes[0];
+  }
+
+  markActive();
+  const token = ++renderToken;
+  const holder = h('<div class="pg"></div>');
+  holder.innerHTML = skeleton();
+  view.replaceChildren(holder);
+  document.title = `${def.label} · CoMSCA`;
+
+  const ctx = { navigate, params, user, refreshShell, reload: () => route() };
+  try {
+    const stage = h('<div class="pg"></div>');
+    await def.render(stage, ctx);
+    if (token !== renderToken) return; // user navigated away mid-render
+    view.replaceChildren(stage);
+    view.scrollTop = 0; window.scrollTo(0, 0);
+    view.focus({ preventScroll: true });
+  } catch (e) {
+    console.error(e);
+    if (token !== renderToken) return;
+    holder.innerHTML = `<div class="card"><h2>Something went wrong</h2><p class="err">${esc(e.message)}</p>
+      <div class="form-actions"><button class="btn primary" id="retry">Try again</button></div></div>`;
+    holder.querySelector('#retry').addEventListener('click', route);
+  }
+}
+
+function navigate(hash) {
+  if (location.hash === hash) route(); else location.hash = hash;
+}
+window.addEventListener('hashchange', route);
+
+/* ---------------- Bootstrap ---------------- */
+
+async function boot() {
+  clearTimeout(idleTimer); clearTimeout(warnTimer);
+  document.getElementById('modal-root').innerHTML = '';
+  document.body.style.overflow = '';
+
+  if (!isConfigured()) {
+    app.innerHTML = `<div class="auth-wrap"><div class="card auth-card"><div class="auth-brand"><div class="seal">₱</div><h1>CoMSCA</h1></div>
+      <h2>Almost ready</h2><p>This site is not connected to its database yet. Open <code>js/config.js</code>, paste your Supabase project URL and anon key, then reload. The README walks through it.</p></div></div>`;
+    return;
+  }
+  if (!(await isSetupComplete())) {
+    document.title = 'Set up · CoMSCA';
+    renderSetup(app, () => boot());
+    return;
+  }
+  if (!(await restoreSession())) {
+    document.title = 'Sign in · CoMSCA';
+    renderLogin(app, () => boot());
+    return;
+  }
+  const user = session();
+  if (!location.hash || !ROUTES.some(r => parseHash().path === r.path)) location.hash = homeFor(user);
+  buildShell();
+  await route();
+  resetIdleTimer();
+}
+
+/* ---------------- Service worker ---------------- */
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').catch(err => console.warn('Service worker registration failed:', err));
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController) toast('A new version of CoMSCA is ready.', 'info', { action: { label: 'Reload', onClick: () => location.reload() } });
+    });
+  });
+}
+
+boot().catch(err => {
+  console.error(err);
+  app.innerHTML = `<div class="boot"><p class="err">Failed to start: ${esc(err.message)}</p><button class="btn primary" onclick="location.reload()">Reload</button></div>`;
+});

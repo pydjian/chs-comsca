@@ -1,0 +1,471 @@
+/* Collections: meeting sheet (bulk cash), single entry (cash/digital), history.
+   All posting goes through domain.recordContribution / recordWithdrawal — this file
+   never touches the ledger directly. */
+
+import {
+  esc, money, icon, pageHeader, tabsHtml, bindTabs, segmented, moneyField, parsePesos, centsToInput, toast, modal,
+  confirmDialog, memberPicker, badgeForStatus, emptyState, paginate, pagerHtml, bindPager, debounce, fmtDate,
+  alertBox, toCSV, download, pesosPlain, kpi,
+} from '../ui.js';
+import { getPolicy, activeCycle, listMembers, listSavings, recordContribution, recordWithdrawal } from '../domain.js';
+import { today } from '../ledger.js';
+import { uid } from '../db.js';
+import { can } from '../auth.js';
+import { listExpenses, recordExpense, decideExpense, reverseExpense, reverseSavings } from '../domain.js';
+import { memberSummaries, blankSummary } from '../queries.js';
+
+const DRAFT_KEY = 'comsca.sheet.draft.v1';
+const state = {
+  tab: 'sheet',
+  sheet: { date: today(), amounts: new Map(), q: '', loaded: false },
+  hist: { q: '', type: 'all', method: 'all', from: '', to: '', page: 1 },
+};
+
+function loadDraft() {
+  if (state.sheet.loaded) return;
+  state.sheet.loaded = true;
+  try {
+    const d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null');
+    if (d?.amounts) { state.sheet.date = d.date || today(); state.sheet.amounts = new Map(Object.entries(d.amounts)); }
+  } catch { /* storage unavailable — sheet simply starts empty */ }
+}
+function saveDraft() {
+  try {
+    const obj = Object.fromEntries([...state.sheet.amounts].filter(([, v]) => v));
+    if (Object.keys(obj).length) sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ date: state.sheet.date, amounts: obj }));
+    else sessionStorage.removeItem(DRAFT_KEY);
+  } catch { /* ignore */ }
+}
+
+export async function renderCollections(mount, ctx) {
+  loadDraft();
+  const user = ctx.user;
+  const [policy, cycle, members, allMembers, sums] = await Promise.all([
+    getPolicy(), activeCycle(), listMembers({ status: 'active' }), listMembers(), memberSummaries(),
+  ]);
+  const savings = await listSavings({ cycleId: cycle?.id });
+  const expenses = await listExpenses();
+  const sum = id => sums.get(id) || blankSummary();
+  const memberOf = new Map(allMembers.map(m => [m.id, m]));
+
+  if (ctx.params.get('member')) { state.tab = 'entry'; state.entryMember = ctx.params.get('member'); ctx.params.delete('member'); history.replaceState(null, '', '#/collections'); }
+  if (!cycle && state.tab !== 'history' && state.tab !== 'expenses') state.tab = 'history';
+
+  const tabs = [
+    { id: 'sheet', label: 'Meeting collection', icon: 'users' },
+    { id: 'entry', label: 'Single entry', icon: 'plus' },
+    { id: 'expenses', label: 'Expenses', icon: 'banknote', count: expenses.filter(x => x.status === 'pending').length || null },
+    { id: 'history', label: 'History', icon: 'history', count: savings.length || null },
+  ];
+
+  mount.innerHTML = `
+    ${pageHeader({ title: 'Collections', subtitle: cycle ? `${esc(cycle.name)} · record what members hand in, one meeting at a time` : 'No active cycle' })}
+    ${cycle ? '' : alertBox('warn', '<b>No active savings cycle.</b> Contributions can’t be recorded until an administrator opens one. You can still browse history.')}
+    ${tabsHtml(cycle ? tabs : tabs.filter(t => t.id === 'history' || t.id === 'expenses'), state.tab)}
+    <div id="pane" class="stack"></div>`;
+  bindTabs(mount, id => { state.tab = id; renderCollections(mount, ctx); });
+  const pane = mount.querySelector('#pane');
+
+  const ctxx = { user, policy, cycle, members, memberOf, sum, savings, expenses, ctx, mount };
+  if (state.tab === 'sheet' && cycle) paintSheet(pane, ctxx);
+  else if (state.tab === 'entry' && cycle) paintEntry(pane, ctxx);
+  else if (state.tab === 'expenses') paintExpenses(pane, ctxx);
+  else paintHistory(pane, ctxx);
+}
+
+/* ====================================================================
+   Meeting sheet
+   ==================================================================== */
+
+function paintSheet(pane, { user, policy, cycle, members, sum, savings, ctx, mount }) {
+  const S = state.sheet;
+  const recordedOn = () => {
+    const set = new Set();
+    for (const r of savings) if (r.date === S.date && r.type === 'contribution') set.add(r.memberId);
+    return set;
+  };
+  let already = recordedOn();
+  const unit = [...new Set([policy.minContribution, policy.shareValue])].filter(v => v >= policy.minContribution && v <= policy.maxContribution);
+
+  pane.innerHTML = `
+    <div class="card">
+      <div class="toolbar">
+        <label style="min-width:170px">Meeting date<input type="date" id="sDate" value="${esc(S.date)}" max="${today()}"></label>
+        <div class="field"><span>Fill all blank rows with</span><div class="chips" id="fillChips">
+          ${unit.map(v => `<button type="button" class="chip" data-fill="${v}">${money(v)}</button>`).join('')}
+          <button type="button" class="chip" data-clear>Clear all</button></div></div>
+        <div class="search" style="margin-left:auto">${icon('search', 16)}<input type="search" id="sQ" placeholder="Find a member…" value="${esc(S.q)}" aria-label="Find a member"></div>
+      </div>
+      <p class="hint" style="margin-top:.7rem">${icon('banknote', 14)} Cash only. For GCash, Maya or bank payments use <b>Single entry</b>, which captures the reference number. Leave a row blank if the member did not pay.</p>
+    </div>
+    <div class="card flush"><div id="sheetRows"></div></div>
+    <div class="sheet-bar" id="bar" role="region" aria-label="Collection total">
+      <div><small>Members paying</small><b id="barCount">0</b></div>
+      <div><small>Total to post</small><b id="barTotal">₱0.00</b></div>
+      <span class="spacer"></span>
+      <button class="btn" id="barClear" style="background:#ffffff1f;border-color:#ffffff40;color:#fff">Clear</button>
+      <button class="btn gold lg" id="barPost" disabled>Review &amp; post</button>
+    </div>`;
+
+  const rowsEl = pane.querySelector('#sheetRows');
+
+  function rowState(m) {
+    const raw = S.amounts.get(m.id) || '';
+    const dup = already.has(m.id);
+    const cents = raw ? parsePesos(raw) : null;
+    let error = '';
+    if (raw && !dup) {
+      if (cents == null || cents <= 0) error = 'Not a valid amount';
+      else if (cents < policy.minContribution) error = `Minimum is ${money(policy.minContribution)}`;
+      else if (cents > policy.maxContribution) error = `Maximum is ${money(policy.maxContribution)}`;
+    }
+    return { raw, dup, cents, error };
+  }
+
+  function paintRows() {
+    const q = S.q.trim().toLowerCase();
+    const list = members.filter(m => !q || m.name.toLowerCase().includes(q) || m.memberNo.toLowerCase().includes(q));
+    rowsEl.innerHTML = list.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable">
+      <thead><tr><th>Member</th><th class="num hide-m">Savings now</th><th class="hide-m">Last paid</th><th class="num">Amount (₱)</th></tr></thead>
+      <tbody>${list.map(m => {
+        const r = rowState(m); const s = sum(m.id);
+        return `<tr data-id="${m.id}" class="${r.dup ? 'skipped' : ''}">
+          <td class="lead" data-label="Member"><div class="cell-main">${esc(m.name)}</div><div class="cell-sub">${esc(m.memberNo)}</div></td>
+          <td class="num hide-m">${money(s.balance)}</td>
+          <td class="hide-m">${s.lastDate ? fmtDate(s.lastDate) : '—'}</td>
+          <td class="num nolabel" data-label="Amount">${r.dup ? `<span class="badge ok">${icon('check', 12)}Already recorded for this date</span>`
+            : `<span class="affix" style="display:inline-block;width:150px"><span>₱</span><input class="amt-in" data-money inputmode="decimal" aria-label="Amount for ${esc(m.name)}" value="${esc(r.raw)}" placeholder="0.00" ${r.error ? 'aria-invalid="true"' : ''}></span>
+            <div class="err" style="min-height:0;font-size:.74rem" data-err>${esc(r.error)}</div>`}</td></tr>`;
+      }).join('')}</tbody></table></div>` : emptyState('No member matches your search.', { ic: 'search' });
+    rowsEl.querySelectorAll('input.amt-in').forEach(inp => {
+      const id = inp.closest('tr').dataset.id;
+      inp.addEventListener('input', () => { S.amounts.set(id, inp.value.trim()); saveDraft(); paintTotals(); });
+      inp.addEventListener('change', () => {
+        const c = parsePesos(inp.value); if (c != null) { S.amounts.set(id, centsToInput(c)); inp.value = centsToInput(c); }
+        paintRows(); paintTotals();
+      });
+      // Enter moves to the next row — fast data entry at the meeting.
+      inp.addEventListener('keydown', e => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const all = [...rowsEl.querySelectorAll('input.amt-in')]; const i = all.indexOf(inp);
+        inp.blur(); setTimeout(() => rowsEl.querySelectorAll('input.amt-in')[i + 1]?.focus(), 0);
+      });
+    });
+  }
+
+  function totals() {
+    let n = 0, total = 0, bad = 0;
+    for (const m of members) {
+      const r = rowState(m);
+      if (!r.raw || r.dup) continue;
+      if (r.error) { bad++; continue; }
+      n++; total += r.cents;
+    }
+    return { n, total, bad };
+  }
+  function paintTotals() {
+    const t = totals();
+    pane.querySelector('#barCount').textContent = t.n;
+    pane.querySelector('#barTotal').textContent = money(t.total);
+    const btn = pane.querySelector('#barPost');
+    btn.disabled = t.n === 0 || t.bad > 0;
+    btn.innerHTML = t.bad ? `Fix ${t.bad} row${t.bad > 1 ? 's' : ''} first` : 'Review &amp; post';
+  }
+  paintRows(); paintTotals();
+
+  pane.querySelector('#sDate').addEventListener('change', e => {
+    if (!e.target.value) return;
+    S.date = e.target.value; already = recordedOn(); saveDraft(); paintRows(); paintTotals();
+  });
+  pane.querySelector('#sQ').addEventListener('input', debounce(e => { S.q = e.target.value; paintRows(); }));
+  pane.querySelectorAll('[data-fill]').forEach(b => b.addEventListener('click', () => {
+    for (const m of members) if (!already.has(m.id) && !S.amounts.get(m.id)) S.amounts.set(m.id, centsToInput(Number(b.dataset.fill)));
+    saveDraft(); paintRows(); paintTotals();
+  }));
+  const clearAll = async () => {
+    if (!S.amounts.size) return;
+    if (!await confirmDialog('Clear every amount you have typed on this sheet? Nothing has been posted yet.', { confirmLabel: 'Clear sheet', danger: true })) return;
+    S.amounts.clear(); saveDraft(); paintRows(); paintTotals();
+  };
+  pane.querySelector('[data-clear]').addEventListener('click', clearAll);
+  pane.querySelector('#barClear').addEventListener('click', clearAll);
+
+  pane.querySelector('#barPost').addEventListener('click', async () => {
+    const queue = members.map(m => ({ m, r: rowState(m) })).filter(x => x.r.raw && !x.r.dup && !x.r.error);
+    const total = queue.reduce((s, x) => s + x.r.cents, 0);
+    const ok = await modal({
+      title: 'Post this collection?', size: 'sm',
+      subtitle: `${queue.length} contribution${queue.length > 1 ? 's' : ''} dated ${fmtDate(S.date)}`,
+      body: `<div class="receipt"><div class="hint">Cash to be in the box</div><div class="big">${money(total)}</div></div>
+        ${alertBox('warn', 'Posted transactions can’t be deleted. Count the cash first; if a mistake is found later it has to be corrected with a reversing entry.')}`,
+      actions: [{ label: 'Go back', value: false }, { label: `Post ${queue.length} contribution${queue.length > 1 ? 's' : ''}`, kind: 'primary', value: true }],
+    });
+    if (!ok) return;
+    await postBatch(queue);
+  });
+
+  async function postBatch(queue) {
+    const btn = pane.querySelector('#barPost'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Posting…';
+    const results = { ok: [], fail: [] };
+    const runId = uid();            // each member's row gets a stable key, so a retry after a dropped connection can never double-post
+    for (const [i, { m, r }] of queue.entries()) {
+      btn.innerHTML = `<span class="spinner"></span>Posting ${i + 1} of ${queue.length}…`;
+      try {
+        await recordContribution({ memberId: m.id, amount: r.cents, method: 'cash', date: S.date, note: 'Meeting collection', key: `${runId}:${m.id}` });
+        results.ok.push({ m, cents: r.cents }); S.amounts.delete(m.id);
+      } catch (e) { results.fail.push({ m, cents: r.cents, msg: e.message }); }
+    }
+    saveDraft();
+    const posted = results.ok.reduce((s, x) => s + x.cents, 0);
+    await ctx.refreshShell();
+    await modal({
+      title: results.fail.length ? 'Collection partly posted' : 'Collection posted', size: 'lg',
+      subtitle: `${results.ok.length} of ${queue.length} contribution${queue.length > 1 ? 's' : ''} recorded for ${fmtDate(S.date)}`,
+      body: `
+        ${results.fail.length ? alertBox('danger', `<b>${results.fail.length} did not post</b> and are still on the sheet so you can fix and retry:<ul style="margin:.4rem 0 0 1rem;padding:0">${results.fail.map(f => `<li>${esc(f.m.name)} — ${esc(f.msg)}</li>`).join('')}</ul>`) : alertBox('ok', 'Every contribution was recorded and balanced in the ledger.')}
+        <div class="grid g3">${kpi({ label: 'Posted', value: money(posted), size: 'sm', ic: 'circlecheck' })}${kpi({ label: 'Members', value: String(results.ok.length), size: 'sm', ic: 'users' })}
+          <div class="kpi sm"><div class="label">Cash count check</div><label style="margin-top:.35rem"><span class="sr-only">Cash counted</span><span class="affix"><span>₱</span><input id="counted" data-money inputmode="decimal" placeholder="Counted cash"></span></label></div></div>
+        <div id="variance" class="hint" data-expected="${posted}">Enter the cash you counted to check it against ${money(posted)}. (Display aid only — nothing is posted.)</div>`,
+      onOpen: api => api.root.querySelector('#counted').addEventListener('input', e => {
+        const c = parsePesos(e.target.value); const out = api.root.querySelector('#variance');
+        if (c == null) { out.textContent = `Enter the cash you counted to check it against ${money(posted)}.`; return; }
+        const v = c - posted;
+        out.innerHTML = v === 0 ? '<span class="badge ok">Matches exactly</span>' : `<span class="badge danger">${v > 0 ? 'Over' : 'Short'} by ${money(Math.abs(v))}</span> Recount before leaving the meeting.`;
+      }),
+      actions: [{ label: 'Done', kind: 'primary' }],
+    });
+    renderCollections(mount, ctx);
+  }
+}
+
+/* ====================================================================
+   Single entry
+   ==================================================================== */
+
+function paintEntry(pane, { user, policy, cycle, members, sum, savings, ctx, mount }) {
+  const presetMember = state.entryMember; state.entryMember = null;
+  const chips = [...new Set([policy.minContribution, policy.shareValue, policy.shareValue * 2, policy.shareValue * 5])]
+    .filter(v => v >= policy.minContribution && v <= policy.maxContribution);
+
+  pane.innerHTML = `
+    <div class="split">
+      <form class="card stack" id="entryForm" novalidate>
+        <div id="mp"></div>
+        <div class="form-grid">
+          <div class="field"><span>Transaction</span>${segmented('type', [{ value: 'contribution', label: 'Contribution', icon: 'arrowin' }, { value: 'withdrawal', label: 'Withdrawal', icon: 'arrowout' }], 'contribution', 'block')}</div>
+          <div class="field"><span>Paid by</span>${segmented('method', [{ value: 'cash', label: 'Cash', icon: 'banknote' }, { value: 'digital', label: 'Digital', icon: 'wifi' }], 'cash', 'block')}</div>
+        </div>
+        <div>${moneyField({ name: 'amount', label: 'Amount' })}
+          <div class="chips" style="margin-top:.5rem" id="amtChips">${chips.map(v => `<button type="button" class="chip" data-amt="${v}">${money(v)}</button>`).join('')}</div></div>
+        <div class="form-grid" id="digitalFields" hidden>
+          <label>Channel<select name="channel">${policy.digitalMethods.map(m => `<option>${esc(m)}</option>`).join('')}</select></label>
+          <label>Reference no.<input name="ref" autocomplete="off" placeholder="From the payment receipt"><span class="hint">${policy.requireDigitalReference ? 'Required for digital payments.' : 'Optional.'}</span></label>
+        </div>
+        <div class="form-grid">
+          <label>Date<input name="date" type="date" value="${today()}" max="${today()}" required></label>
+          <label>Note <span class="hint" style="display:inline">(optional)</span><input name="note" autocomplete="off"></label>
+        </div>
+        <p class="err" id="entryErr" role="alert"></p>
+        <div class="form-actions" style="margin-top:0"><button class="btn primary lg" type="submit" id="entrySubmit">Record contribution</button></div>
+      </form>
+      <aside class="card tint stack-sm" id="summary" aria-live="polite"></aside>
+    </div>`;
+
+  const form = pane.querySelector('#entryForm');
+  const err = pane.querySelector('#entryErr');
+  const picker = memberPicker(pane.querySelector('#mp'), { members, value: presetMember && members.some(m => m.id === presetMember) ? presetMember : '', meta: m => money(sum(m.id).balance), onChange: paintSummary });
+
+  const val = n => form.elements[n]?.value;
+  const type = () => form.elements.type.value;
+  const method = () => form.elements.method.value;
+
+  function paintSummary() {
+    const m = picker.member; const cents = parsePesos(val('amount')) || 0;
+    const s = m ? sum(m.id) : null; const w = type() === 'withdrawal';
+    const after = s ? s.balance + (w ? -cents : cents) : 0;
+    pane.querySelector('#summary').innerHTML = `<h3>Summary</h3>` + (m ? `
+      <dl class="kv"><dt>Member</dt><dd>${esc(m.name)}</dd><dt>Savings now</dt><dd>${money(s.balance)}</dd>
+      <dt>${w ? 'Withdrawal' : 'Contribution'}</dt><dd class="${w ? 'neg' : 'pos'}">${w ? '−' : '+'}${money(cents)}</dd>
+      <dt class="total">Savings after</dt><dd class="total ${after < 0 ? 'neg' : ''}">${money(after)}</dd></dl>
+      ${w && after < 0 ? alertBox('danger', 'Not enough savings for this withdrawal.') : ''}
+      ${s.outstanding && w ? alertBox('warn', `${esc(m.name)} owes ${money(s.outstanding)} in loans. Consider that before paying out savings.`) : ''}`
+      : '<p class="hint">Choose a member to see their balance and the effect of this entry.</p>') +
+      `<hr class="divider"><p class="hint">Contribution limits: ${money(policy.minContribution)} – ${money(policy.maxContribution)}${policy.shareValue ? ` · 1 share = ${money(policy.shareValue)}` : ''}</p>`;
+  }
+  function paintMode() {
+    const w = type() === 'withdrawal';
+    pane.querySelector('#digitalFields').hidden = method() !== 'digital';
+    pane.querySelector('#amtChips').hidden = w;
+    pane.querySelector('#entrySubmit').textContent = w ? 'Record withdrawal' : 'Record contribution';
+    pane.querySelector('#entrySubmit').className = 'btn lg ' + (w ? 'gold' : 'primary');
+    paintSummary();
+  }
+  form.addEventListener('input', paintMode);
+  form.addEventListener('change', paintMode);
+  pane.querySelectorAll('[data-amt]').forEach(b => b.addEventListener('click', () => { form.elements.amount.value = centsToInput(Number(b.dataset.amt)); paintMode(); form.elements.amount.focus(); }));
+  paintMode();
+
+  const entryKey = uid();
+  form.addEventListener('submit', async e => {
+    e.preventDefault(); err.textContent = '';
+    const m = picker.member; const cents = parsePesos(val('amount'));
+    if (!m) { err.textContent = 'Choose a member first.'; return; }
+    if (!cents) { err.textContent = 'Enter a valid amount, e.g. 100.00.'; form.elements.amount.focus(); return; }
+    if (!val('date')) { err.textContent = 'Choose the date.'; return; }
+    if (method() === 'digital' && policy.requireDigitalReference && !String(val('ref')).trim()) { err.textContent = 'Digital payments need a reference number.'; form.elements.ref.focus(); return; }
+
+    const payload = { memberId: m.id, amount: cents, method: method(), channel: method() === 'digital' ? val('channel') : null, ref: val('ref'), date: val('date'), note: val('note') };
+    const dup = savings.find(r => r.memberId === m.id && r.date === payload.date && r.type === type() && r.amount === cents);
+    if (dup && !await confirmDialog(`A ${money(cents)} ${type()} for ${m.name} on ${fmtDate(payload.date)} is already recorded. Record it again?`, { title: 'Possible duplicate', confirmLabel: 'Record again', danger: true })) return;
+
+    const btn = pane.querySelector('#entrySubmit'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Posting…';
+    try {
+      payload.key = entryKey;       // same key on every retry of this form → the database posts it at most once
+      const id = type() === 'withdrawal' ? await recordWithdrawal(payload) : await recordContribution(payload);
+      const doc = { id, type: type(), amount: cents, date: payload.date, method: payload.method, channel: payload.channel, ref: payload.ref };
+      await ctx.refreshShell();
+      showReceipt(pane, { doc, member: m, before: sum(m.id).balance, onAgain: () => renderCollections(mount, ctx) });
+    } catch (ex) { err.textContent = ex.message; btn.disabled = false; paintMode(); }
+  });
+}
+
+function showReceipt(pane, { doc, member, before, onAgain }) {
+  const w = doc.type === 'withdrawal';
+  pane.innerHTML = `
+    <div class="card stack" style="max-width:560px;margin:0 auto;width:100%">
+      ${alertBox('ok', `<b>${w ? 'Withdrawal' : 'Contribution'} recorded.</b> The ledger entry is balanced and in the audit trail.`)}
+      <div class="receipt"><div class="hint">${w ? 'Paid out to' : 'Received from'} ${esc(member.name)} (${esc(member.memberNo)})</div>
+        <div class="big">${money(doc.amount)}</div>
+        <dl class="kv" style="margin-top:.8rem"><dt>Date</dt><dd>${fmtDate(doc.date)}</dd>
+          <dt>Method</dt><dd>${doc.method === 'cash' ? 'Cash' : esc(doc.channel || 'Digital')}${doc.ref ? ' · ' + esc(doc.ref) : ''}</dd>
+          <dt>Savings before</dt><dd>${money(before)}</dd><dt class="total">Savings after</dt><dd class="total">${money(before + (w ? -doc.amount : doc.amount))}</dd>
+          <dt>Receipt no.</dt><dd><code>${esc(doc.id.slice(0, 8).toUpperCase())}</code></dd></dl></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn" id="rcPrint">${icon('printer', 16)}Print</button><button class="btn primary" id="rcAgain">Record another</button></div>
+    </div>`;
+  pane.querySelector('#rcPrint').addEventListener('click', () => window.print());
+  pane.querySelector('#rcAgain').addEventListener('click', onAgain);
+}
+
+/* ====================================================================
+   Expenses
+   ==================================================================== */
+
+const EXP_BADGE = { pending: ['warn', 'Awaiting approval'], posted: ['ok', 'Posted'], rejected: ['danger', 'Rejected'], reversed: ['neutral', 'Reversed'] };
+
+function paintExpenses(pane, { user, policy, cycle, expenses, ctx, mount }) {
+  const canPost = can('tx.post');
+  const entryKey = uid();
+  pane.innerHTML = `
+    ${cycle && canPost ? `<div class="card"><div class="card-head"><h3>Record an expense</h3></div>
+      <form id="xf" class="form-grid">
+        ${moneyField({ name: 'amount', label: 'Amount', value: null })}
+        <label>Paid from<select name="method"><option value="cash">Cash on hand</option><option value="digital">Digital wallet / bank</option></select></label>
+        <label>Date<input name="date" type="date" value="${today()}" max="${today()}" required></label>
+        <label class="full">What was it for?<input name="memo" required minlength="3" autocomplete="off" placeholder="e.g. Printing of receipts"></label>
+        <p class="hint full">Expenses of ${money(policy.dualControlThreshold)} or more need <b>a different officer</b> to approve before they are posted.</p>
+        <div class="full"><button class="btn primary" type="submit">Record expense</button> <span class="err" id="xe" role="alert"></span></div>
+      </form></div>` : ''}
+    <div class="card flush"><div class="card-head"><h3>Expenses</h3></div>
+      ${expenses.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable"><thead><tr><th>Date</th><th>For</th><th>Status</th><th class="num">Amount</th><th></th></tr></thead><tbody>
+        ${expenses.map(x => { const [tone, label] = EXP_BADGE[x.status] || ['neutral', x.status]; return `<tr>
+          <td class="lead" data-label="Date">${fmtDate(x.date)}</td>
+          <td data-label="For"><span class="cell-main">${esc(x.memo)}</span><span class="cell-sub" style="display:block">${esc(x.method === 'cash' ? 'Cash' : 'Digital')}${x.decisionNote ? ' · ' + esc(x.decisionNote) : ''}${x.reversalReason ? ' · ' + esc(x.reversalReason) : ''}</span></td>
+          <td data-label="Status"><span class="badge ${tone}">${label}</span></td>
+          <td class="num" data-label="Amount">${money(x.amount)}</td>
+          <td>${x.status === 'pending' && canPost ? (x.requestedBy === user.id ? '<span class="hint">Needs another officer</span>' : `<button class="btn sm" data-xrej="${x.id}">Reject</button> <button class="btn sm primary" data-xapp="${x.id}">Approve</button>`) : ''}
+              ${x.status === 'posted' && canPost && cycle && x.cycleId === cycle.id ? `<button class="btn sm" data-xrev="${x.id}">Reverse</button>` : ''}</td></tr>`; }).join('')}
+      </tbody></table></div>` : emptyState('No expenses recorded yet.', { title: 'Nothing to show', ic: 'history' })}</div>
+    <p class="hint">Posted expenses can’t be edited or deleted. A mistake is corrected with a reversal.</p>`;
+  const again = () => renderCollections(mount, ctx);
+  pane.querySelector('#xf')?.addEventListener('submit', async e => {
+    e.preventDefault(); const f = e.target.elements; const err = pane.querySelector('#xe'); err.textContent = '';
+    const cents = parsePesos(f.amount.value); if (!cents) { err.textContent = 'Enter the amount, e.g. 250.00.'; return; }
+    const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
+    try {
+      const id = await recordExpense({ amount: cents, method: f.method.value, memo: f.memo.value.trim(), date: f.date.value, key: entryKey });
+      const x = (await listExpenses()).find(r => r.id === id);
+      toast(x?.status === 'pending' ? 'Sent for approval by another officer.' : 'Expense recorded.', 'success'); again();
+    } catch (ex) { err.textContent = ex.message; btn.disabled = false; }
+  });
+  pane.querySelectorAll('[data-xapp]').forEach(b => b.addEventListener('click', async () => {
+    b.disabled = true; try { await decideExpense(b.dataset.xapp, true); toast('Expense approved and posted.', 'success'); again(); } catch (ex) { toast(ex.message, 'error'); b.disabled = false; }
+  }));
+  const askReason = async (title, label, run) => { let done = false;
+    await modal({ title, size: 'sm', body: `<label>${label}<input name="why" required autocomplete="off"></label>`,
+      actions: [{ label: 'Cancel', value: false }, { label: title, kind: 'danger', onClick: async api => { await run(api.form.elements.why.value.trim()); done = true; } }] });
+    return done; };
+  pane.querySelectorAll('[data-xrej]').forEach(b => b.addEventListener('click', async () => { if (await askReason('Reject expense', 'Reason', r => decideExpense(b.dataset.xrej, false, r))) { toast('Expense rejected.'); again(); } }));
+  pane.querySelectorAll('[data-xrev]').forEach(b => b.addEventListener('click', async () => { if (await askReason('Reverse expense', 'Reason (at least 5 characters)', r => reverseExpense(b.dataset.xrev, r))) { toast('Expense reversed.', 'success'); again(); } }));
+}
+
+/* ====================================================================
+   History
+   ==================================================================== */
+
+function paintHistory(pane, { savings, memberOf, cycle, ctx, mount }) {
+  const H = state.hist;
+  pane.innerHTML = `
+    <div class="card flush">
+      <div class="card-head"><div class="toolbar" style="flex:1">
+        <div class="search">${icon('search', 16)}<input id="hq" type="search" placeholder="Search member, reference or note" value="${esc(H.q)}" aria-label="Search history"></div>
+        <select id="ht" aria-label="Type"><option value="all">All types</option><option value="contribution">Contributions</option><option value="withdrawal">Withdrawals</option></select>
+        <select id="hm" aria-label="Method"><option value="all">All methods</option><option value="cash">Cash</option><option value="digital">Digital</option></select>
+        <label style="display:flex;flex-direction:row;align-items:center;gap:.4rem">From<input type="date" id="hf" value="${esc(H.from)}" style="width:auto"></label>
+        <label style="display:flex;flex-direction:row;align-items:center;gap:.4rem">To<input type="date" id="hto" value="${esc(H.to)}" style="width:auto"></label>
+        <button class="btn" id="hcsv">${icon('download', 16)}CSV</button></div></div>
+      <div id="hlist"></div>
+    </div>
+    <p class="hint">Posted transactions can’t be edited or deleted. This keeps every peso traceable.</p>`;
+  pane.querySelector('#ht').value = H.type; pane.querySelector('#hm').value = H.method;
+
+  const rows = () => {
+    const q = H.q.trim().toLowerCase();
+    return savings.filter(r => {
+      if (H.type !== 'all' && r.type !== H.type) return false;
+      if (H.method !== 'all' && r.method !== H.method) return false;
+      if (H.from && r.date < H.from) return false;
+      if (H.to && r.date > H.to) return false;
+      if (q) { const m = memberOf.get(r.memberId); const hay = `${m?.name} ${m?.memberNo} ${r.ref || ''} ${r.note || ''}`.toLowerCase(); if (!hay.includes(q)) return false; }
+      return true;
+    });
+  };
+  function paint() {
+    const list = rows(); const p = paginate(list, H.page, 25); H.page = p.page;
+    const net = list.reduce((s, r) => s + (r.type === 'withdrawal' ? -r.amount : r.amount), 0);
+    pane.querySelector('#hlist').innerHTML = list.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable">
+      <thead><tr><th>Date</th><th>Member</th><th>Type</th><th>Method</th><th class="hide-m">Reference</th><th class="num">Amount</th><th></th></tr></thead>
+      <tbody>${p.rows.map(r => { const m = memberOf.get(r.memberId); return `<tr>
+        <td class="lead" data-label="Date">${fmtDate(r.date)}</td>
+        <td data-label="Member"><span class="cell-main">${esc(m?.name || '—')}</span> <span class="cell-sub">${esc(m?.memberNo || '')}</span></td>
+        <td data-label="Type">${badgeForStatus(r.type)}</td>
+        <td data-label="Method">${esc(r.method === 'cash' ? 'Cash' : (r.channel || 'Digital'))}</td>
+        <td class="hide-m">${esc(r.ref || r.note || '—')}</td>
+        <td class="num ${r.type === 'withdrawal' ? 'neg' : ''}" data-label="Amount">${r.type === 'withdrawal' ? '−' : ''}${money(r.amount)}</td>
+        <td>${cycle && can('tx.post') ? `<button class="btn sm" data-rev="${r.id}">Reverse</button>` : ''}</td></tr>`; }).join('')}</tbody>
+      <tfoot><tr><td colspan="5" class="hide-m">Net of ${list.length} record${list.length > 1 ? 's' : ''}</td><td class="num">${money(net)}</td><td></td></tr></tfoot></table></div>${pagerHtml(p)}`
+      : emptyState(savings.length ? 'No transactions match these filters.' : 'No transactions recorded in this cycle yet.', { title: 'Nothing to show', ic: 'history' });
+    bindPager(pane, n => { H.page = n; paint(); });
+    pane.querySelectorAll('[data-rev]').forEach(b => b.addEventListener('click', async () => {
+      const tx = savings.find(x => x.id === b.dataset.rev); const m = memberOf.get(tx.memberId); let done = false;
+      await modal({ title: 'Reverse this entry?', size: 'sm',
+        subtitle: `${tx.type === 'withdrawal' ? 'Withdrawal' : 'Contribution'} of ${money(tx.amount)} · ${m?.name || ''} · ${fmtDate(tx.date)}`,
+        body: `<p class="hint">The original stays on record. A matching opposite entry is posted so the books stay balanced and the correction is traceable.</p>
+          <label>Reason<input name="why" required minlength="5" autocomplete="off" placeholder="e.g. Entered under the wrong member"></label>`,
+        actions: [{ label: 'Cancel', value: false }, { label: 'Reverse entry', kind: 'danger', onClick: async api => { await reverseSavings(tx.id, api.form.elements.why.value.trim()); done = true; } }] });
+      if (done) { toast('Entry reversed.', 'success'); renderCollections(mount, ctx); }
+    }));
+  }
+  paint();
+  pane.querySelector('#hq').addEventListener('input', debounce(e => { H.q = e.target.value; H.page = 1; paint(); }));
+  pane.querySelector('#ht').addEventListener('change', e => { H.type = e.target.value; H.page = 1; paint(); });
+  pane.querySelector('#hm').addEventListener('change', e => { H.method = e.target.value; H.page = 1; paint(); });
+  pane.querySelector('#hf').addEventListener('change', e => { H.from = e.target.value; H.page = 1; paint(); });
+  pane.querySelector('#hto').addEventListener('change', e => { H.to = e.target.value; H.page = 1; paint(); });
+  pane.querySelector('#hcsv').addEventListener('click', () => download(`savings-${cycle?.name || 'all'}-${today()}.csv`, toCSV(rows(), [
+    { label: 'Date', value: r => r.date }, { label: 'Member No', value: r => memberOf.get(r.memberId)?.memberNo || '' },
+    { label: 'Member', value: r => memberOf.get(r.memberId)?.name || '' }, { label: 'Type', value: r => r.type },
+    { label: 'Amount', value: r => pesosPlain(r.amount) }, { label: 'Method', value: r => r.method },
+    { label: 'Channel', value: r => r.channel || '' }, { label: 'Reference', value: r => r.ref || '' }, { label: 'Note', value: r => r.note || '' },
+  ]), 'text/csv'));
+}

@@ -1,2 +1,95 @@
-# chs-comsca
-Cabalinadan High School CoMSCA Online System
+# CoMSCA · Cabalinadan High School — online edition
+
+A web app for a school savings-and-credit association. **Front end:** static HTML/JS hosted free on GitHub Pages.
+**Back end:** Supabase (Postgres + Auth). Every financial rule lives in the database, so the browser cannot bypass it.
+
+```
+Browser (GitHub Pages) ──HTTPS──▶ Supabase
+  index.html, js/, css/              ├─ Auth            (usernames → sign-in, passwords ≥ 10 chars)
+  no secrets, no build step          ├─ Postgres        (tables are read-only to the browser; row-level security)
+                                     ├─ rpc_* functions (the ONLY way to write: one transaction each)
+                                     └─ Edge Function   admin-users (creates logins; holds the service-role key)
+```
+
+## What the database guarantees
+
+| Rule | How it is enforced |
+|---|---|
+| Every peso is accounted for | Double-entry journal; a deferred trigger rejects any entry whose debits ≠ credits |
+| Nothing is edited or deleted | Triggers forbid UPDATE/DELETE on journal, lines, audit log, repayments; other records cannot be deleted |
+| Corrections are traceable | Savings entries, loan payments (latest first) and expenses are corrected with a mirror (compensating) entry linked to the original, with a reason; one reversal per entry. Reversed payments restore the loan balance and reopen a closed loan |
+| Tamper-evident | SHA-256 hash chain over journal and audit log; `rpc_verify_integrity` re-computes everything and checks sub-ledgers against the general ledger |
+| No double posting | Idempotency key on every contribution, withdrawal, loan request, repayment and expense |
+| No lost centavos | Integer centavos; share-out uses largest-remainder so member shares add up to the pool exactly; overpayments are rejected, not absorbed |
+| Can't spend money you don't have | Cash / digital balance checked before every payout, release and withdrawal |
+| Rules can't be quietly changed | Policy is versioned, effective-dated, and needs a *different* administrator to approve; each loan freezes the rate/grace/penalty it was requested under |
+| Two-person control | Loans **and expenses** at/above the threshold cannot be approved by the person who requested them; policy changes need a second administrator |
+| Role access | Admin · Treasurer · Auditor · Member, checked inside every function and by row-level security (members see only their own rows) |
+| Full audit trail | Every action writes an audit record in the same transaction as the change |
+
+Business dates use the Philippine calendar (Asia/Manila) regardless of the device's timezone.
+
+## Set-up (about 20 minutes)
+
+### 1. Create the Supabase project
+1. Sign up at supabase.com → **New project** (choose a region near the Philippines, e.g. Singapore). Save the database password.
+2. **Authentication → Sign In / Providers → Email**: keep *Enable email provider* on; turn **Confirm email OFF** (usernames are not real emails).
+3. **Authentication → Policies** (or *Sign In / Providers → Email*): set **minimum password length to 10**.
+
+### 2. Create the database
+Open **SQL Editor** and run these files from `supabase/migrations/` **in order**, one at a time: `0001_schema.sql`, `0002_core.sql`, `0003_money.sql`, `0004_reports_rls.sql`, `0005_reversals_expenses.sql`.
+
+### 3. Deploy the user-management function
+Install the [Supabase CLI](https://supabase.com/docs/guides/cli), then:
+```bash
+supabase login
+supabase link --project-ref szotpwvnrpocokebfwpw
+supabase functions deploy admin-users
+```
+(Optional) `supabase secrets set USERNAME_DOMAIN=comsca.app` — keep it identical to `USERNAME_DOMAIN` in `js/config.js`.
+
+### 4. Choose a one-time setup code
+In the SQL Editor run (pick your own long random phrase):
+```sql
+insert into app_setup(code) values ('chs-comsca-2027');
+```
+Whoever knows this code, and opens the site first, becomes the administrator. It is deleted automatically after use.
+
+### 5. Connect the front end
+Edit `js/config.js`: paste **Project URL** and the **anon / publishable key** (Project Settings → API). The anon key is meant to be public; the
+**service-role key must never go in this repo**.
+
+### 6. Publish on GitHub Pages
+Push this folder to a GitHub repository → **Settings → Pages → Deploy from branch → `main` / root**. Open the site address.
+
+### 7. First run
+Open the site → the setup wizard appears → enter the setup code → create the administrator.
+Then, **immediately**:
+1. **Authentication → Sign In / Providers → turn "Allow new users to sign up" OFF** (all later logins are created by the admin).
+2. Settings → Users → add a **second administrator** (policy changes need two) and the treasurer / auditor.
+3. Supabase → Database → **Backups**: confirm daily backups (paid plans) or schedule your own `pg_dump`. Keep an off-site copy.
+
+## Using the app
+* **Treasurer** — Collections (meeting sheet, single entry, **expenses**, history with **Reverse**), Loans (approve → release → repay, **reverse the latest payment**), Members.
+* **Administrator** — everything above, plus Settings: policy proposals, cycles & share-out, users.
+* **Auditor** — read-only: Reports and Audit (with a one-click integrity check).
+* **Member** — My Account: balances, statement, repayment schedule, and **Request a loan**.
+
+Closing a cycle requires: the end date reached and every loan settled. It posts closing entries, sets aside the share-out pool,
+and splits it by each member's time-weighted savings balance. Payouts are then made from Settings → Cycles.
+
+## Testing
+```bash
+cd supabase && npm install
+npm test            # 29 database tests: money rules, RLS, immutability, tamper detection (Postgres via PGlite)
+node tests/e2e.mjs  # 32 checks; drives the real UI in Chromium against the same migrations (needs Playwright)
+```
+
+## Privacy (Data Privacy Act of 2012)
+The database holds members' names, contact details and financial records. Collect only what you need, tell members why, restrict who has
+staff accounts, use strong passwords, and keep downloaded exports secure. Supabase processes data on your behalf; choose the project region deliberately.
+
+## Known limits
+* Reversals are blocked once a cycle is closed (its books are final); correct later periods in the new cycle.
+* A payment can only be reversed if it is the most recent one on that loan.
+* The app needs an internet connection (that is the point of the online edition).

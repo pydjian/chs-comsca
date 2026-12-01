@@ -1,0 +1,180 @@
+/* Member self-service: a member sees ONLY their own record. Scoped by the signed-in
+   user's memberId; nothing here reads another member's data. */
+
+import {
+  esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, badgeForStatus, emptyState, fmtDate, alertBox,
+  drawer, toCSV, download, pesosPlain, parsePesos, centsToInput, moneyField, initials, modal, toast,
+} from '../ui.js';
+import { memberStatement, getPolicy, buildSchedule, activeCycle, loanOutstanding, createLoan } from '../domain.js';
+import { byIndex, get, uid } from '../db.js';
+import { today } from '../ledger.js';
+import { nextInstalment, loanOverdue, loanTotals } from '../queries.js';
+
+let tab = 'overview';
+
+export async function renderPortal(mount, ctx) {
+  const user = ctx.user;
+  if (!user.memberId) {
+    mount.innerHTML = pageHeader({ title: 'My Account' }) +
+      `<div class="card">${emptyState('Your sign-in is not linked to a member record yet. Please ask the treasurer to link it.', { title: 'Account not linked', ic: 'user' })}</div>`;
+    return;
+  }
+  const [stmt, policy, cycle, divs] = await Promise.all([
+    memberStatement(user.memberId), getPolicy(), activeCycle(), byIndex('dividends', 'memberId', user.memberId),
+  ]);
+  const loans = [...stmt.loans].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const activeLoans = loans.filter(l => l.status === 'active');
+  const repayments = (await Promise.all(loans.map(l => byIndex('repayments', 'loanId', l.id)))).flat()
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const m = stmt.member;
+  const dueNext = activeLoans.map(l => ({ l, n: nextInstalment(l) })).filter(x => x.n).sort((a, b) => a.n.dueDate.localeCompare(b.n.dueDate))[0];
+  const overdue = activeLoans.some(l => loanOverdue(l).count);
+  const capacity = Math.max(0, stmt.balance * policy.loanMaxMultiplier - stmt.outstanding);
+  const divTotal = divs.reduce((s, d) => s + d.share, 0);
+  const divPending = divs.filter(d => !d.paidAt).reduce((s, d) => s + d.share, 0);
+
+  const tabs = [
+    { id: 'overview', label: 'Overview', icon: 'dashboard' },
+    { id: 'savings', label: 'Savings', icon: 'wallet', count: stmt.ledger.length },
+    { id: 'loans', label: 'Loans', icon: 'landmark', count: loans.length || null },
+    { id: 'statement', label: 'Statement', icon: 'file' },
+  ];
+
+  const ledgerRows = [...stmt.ledger].reverse();
+  const savingsTable = ledgerRows.length ? `
+    <div class="tbl-wrap"><table class="rtable">
+      <thead><tr><th>Date</th><th>Type</th><th>Method</th><th class="num">Amount</th><th class="num">Balance</th></tr></thead>
+      <tbody>${ledgerRows.map(t => `<tr>
+        <td data-label="Date" class="lead">${fmtDate(t.date)}</td>
+        <td data-label="Type">${badgeForStatus(t.type)}</td>
+        <td data-label="Method">${esc(t.method === 'cash' ? 'Cash' : (t.channel || 'Digital'))}${t.ref ? ` <span class="hint">· ${esc(t.ref)}</span>` : ''}</td>
+        <td data-label="Amount" class="num ${t.type === 'withdrawal' ? 'neg' : ''}">${t.type === 'withdrawal' ? '−' : ''}${money(t.amount)}</td>
+        <td data-label="Balance" class="num">${money(t.balance)}</td></tr>`).join('')}</tbody></table></div>`
+    : emptyState('Your contributions will show up here after your first meeting.', { title: 'No savings recorded yet', ic: 'wallet' });
+
+  const loanCards = loans.length ? loans.map(l => {
+    const od = loanOverdue(l); const nx = nextInstalment(l); const t = loanTotals(l);
+    return `<div class="card" style="box-shadow:none">
+      <div class="card-head" style="margin-bottom:.6rem"><h3>${money(l.principal)} · ${l.termMonths} months</h3>${badgeForStatus(od.count ? 'overdue' : l.status)}<div class="spacer"></div>
+        ${l.status === 'active' ? `<button class="btn sm" data-sched="${l.id}">${icon('calendar', 15)}Schedule</button>` : ''}</div>
+      ${l.status === 'active' ? `
+        <dl class="kv"><dt>Outstanding</dt><dd>${money(loanOutstanding(l))}</dd>
+        <dt>Next payment</dt><dd>${nx ? `${money(nx.owed)} · ${fmtDate(nx.dueDate)}` : '—'}</dd>
+        <dt>Interest rate</dt><dd>${l.ratePct}% per month</dd></dl>
+        <div class="progress" style="margin-top:.8rem" role="progressbar" aria-valuenow="${t.totalDue ? Math.round(t.totalPaid / t.totalDue * 100) : 0}" aria-valuemin="0" aria-valuemax="100"><i style="width:${t.totalDue ? Math.round(t.totalPaid / t.totalDue * 100) : 0}%"></i></div>
+        <p class="hint" style="margin-top:.4rem">${money(t.totalPaid)} paid of ${money(t.totalDue)}</p>`
+      : `<p class="hint">${l.status === 'pending' ? 'Waiting for approval by an administrator.' : l.status === 'approved' ? 'Approved. The treasurer will release the funds.' : l.status === 'rejected' ? `Not approved${l.rejectionReason ? ': ' + esc(l.rejectionReason) : '.'}` : `Fully repaid${l.closedAt ? ' on ' + fmtDate(l.closedAt) : ''}.`}</p>`}
+    </div>`;
+  }).join('') : emptyState('You have no loans. Use the estimator on the Overview tab to plan one.', { title: 'No loans', ic: 'landmark' });
+
+  const body = {
+    overview: `
+      <section class="grid g4" aria-label="My balances">
+        ${kpi({ label: 'My savings', value: money(stmt.balance), sub: `Contributed ${money(stmt.totalContributed)}`, ic: 'wallet' })}
+        ${kpi({ label: 'Loan balance', value: money(stmt.outstanding), sub: activeLoans.length ? `${activeLoans.length} active loan${activeLoans.length > 1 ? 's' : ''}` : 'No active loans', tone: overdue ? 'danger' : 'gold', ic: 'landmark' })}
+        ${kpi({ label: 'Next payment', value: dueNext ? money(dueNext.n.owed) : '—', sub: dueNext ? `Due ${fmtDate(dueNext.n.dueDate)}` : 'Nothing due', tone: overdue ? 'danger' : '', ic: 'calendar' })}
+        ${kpi({ label: 'Dividends', value: money(divTotal), sub: divPending ? `${money(divPending)} not yet paid out` : divs.length ? 'All paid out' : 'None yet', tone: 'info', ic: 'gift' })}
+      </section>
+      ${overdue ? alertBox('danger', '<b>You have an overdue payment.</b> Please see the treasurer to avoid additional penalties.') : ''}
+      <div class="split">
+        <div class="card"><div class="card-head"><h3>Recent activity</h3><div class="spacer"></div><button class="btn sm ghost" data-goto="savings">See all ${icon('right', 14)}</button></div>
+          ${stmt.ledger.length ? `<div class="tbl-wrap"><table class="rtable"><tbody>${[...stmt.ledger].reverse().slice(0, 5).map(t => `<tr>
+            <td data-label="Date" class="lead">${fmtDate(t.date)}</td><td data-label="Type">${badgeForStatus(t.type)}</td>
+            <td data-label="Amount" class="num ${t.type === 'withdrawal' ? 'neg' : ''}">${t.type === 'withdrawal' ? '−' : ''}${money(t.amount)}</td></tr>`).join('')}</tbody></table></div>`
+          : emptyState('Nothing recorded yet.', { ic: 'inbox' })}
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Loan estimator</h3></div>
+          <p class="hint" style="margin-bottom:.8rem">Based on ${policy.loanMaxMultiplier}× your savings, you can borrow up to <b>${money(capacity)}</b>${stmt.outstanding ? ' (after your current loans)' : ''}.</p>
+          <form id="est" class="stack-sm" novalidate>
+            ${moneyField({ name: 'amount', label: 'Amount you’re considering', required: false, value: Math.min(capacity, 500000) || null })}
+            <label>Term (months)<input name="term" type="number" min="1" max="60" value="${policy.loanTermMonths}"></label>
+          </form>
+          <div id="estOut" class="receipt" style="margin-top:.8rem"></div>
+          <div class="row" style="margin-top:.8rem"><button class="btn primary" id="reqLoan" ${cycle && capacity > 0 ? '' : 'disabled'}>${icon('landmark', 16)}Request a loan</button></div>
+          <p class="hint" style="margin-top:.6rem">${cycle ? (capacity > 0 ? 'Your request goes to the officers for approval. Nothing is paid out until it is approved and released.' : 'You have no borrowing room right now.') : 'No cycle is open right now.'}</p>
+        </div>
+      </div>`,
+    savings: `<div class="card flush"><div class="card-head"><h3>Savings history</h3><div class="spacer"></div>
+        <button class="btn sm" data-csv>${icon('download', 15)}CSV</button></div>${savingsTable}</div>
+      ${divs.length ? `<div class="card flush"><div class="card-head"><h3>Dividends</h3></div><div class="tbl-wrap"><table class="rtable"><thead><tr><th>For</th><th class="num">Average balance</th><th class="num">Dividend</th><th>Status</th></tr></thead><tbody>
+        ${divs.map(d => `<tr><td data-label="Cycle share" class="lead">Cycle share-out</td><td data-label="Average balance" class="num">${money(d.averageBalance)}</td><td data-label="Dividend" class="num">${money(d.share)}</td>
+        <td data-label="Status">${d.paidAt ? `<span class="badge ok">Paid ${fmtDate(d.paidAt.slice(0, 10))}</span>` : '<span class="badge warn">Awaiting payout</span>'}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`,
+    loans: `<div class="stack">${loanCards}</div>
+      ${repayments.length ? `<div class="card flush"><div class="card-head"><h3>Repayments</h3></div><div class="tbl-wrap"><table class="rtable"><thead><tr><th>Date</th><th class="num">Paid</th><th class="num">Principal</th><th class="num">Interest</th><th class="num">Penalty</th></tr></thead><tbody>
+        ${repayments.map(r => `<tr><td data-label="Date" class="lead">${fmtDate(r.date)}</td><td data-label="Paid" class="num">${money(r.amount)}</td><td data-label="Principal" class="num">${money(r.principalPaid)}</td><td data-label="Interest" class="num">${money(r.interestPaid)}</td><td data-label="Penalty" class="num">${r.penaltyPaid ? money(r.penaltyPaid) : '—'}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`,
+    statement: `
+      <div class="card">
+        <div class="print-only" style="margin-bottom:1rem"><h2>${esc(policy.orgName)}</h2><p>Member statement · generated ${fmtDate(today())}</p></div>
+        <div class="card-head"><div class="avatar" style="background:var(--brand)">${esc(initials(m.name))}</div><div><h2>${esc(m.name)}</h2><span class="hint">${esc(m.memberNo)} · member since ${fmtDate(m.joinedAt)}</span></div>
+          <div class="spacer"></div><div class="row no-print"><button class="btn" data-print>${icon('printer', 16)}Print / save as PDF</button><button class="btn" data-csv>${icon('download', 16)}CSV</button></div></div>
+        <div class="grid g4" style="margin-bottom:1rem">
+          ${kpi({ label: 'Savings balance', value: money(stmt.balance), size: 'sm' })}
+          ${kpi({ label: 'Total contributed', value: money(stmt.totalContributed), size: 'sm' })}
+          ${kpi({ label: 'Total withdrawn', value: money(stmt.totalWithdrawn), size: 'sm' })}
+          ${kpi({ label: 'Loan balance', value: money(stmt.outstanding), size: 'sm' })}
+        </div>
+        ${savingsTable}
+      </div>`,
+  }[tab];
+
+  mount.innerHTML = `
+    ${pageHeader({ title: `Hello, ${m.name.split(' ')[0]}`, subtitle: `${esc(m.memberNo)} · only you and the officers can see this page` })}
+    ${tabsHtml(tabs, tab)}
+    <div class="stack" id="tabBody">${body}</div>`;
+
+  bindTabs(mount, id => { tab = id; renderPortal(mount, ctx); });
+  mount.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.goto; renderPortal(mount, ctx); }));
+  mount.querySelectorAll('[data-print]').forEach(b => b.addEventListener('click', () => window.print()));
+  mount.querySelectorAll('[data-csv]').forEach(b => b.addEventListener('click', () => {
+    download(`statement-${m.memberNo}-${today()}.csv`, toCSV(stmt.ledger, [
+      { label: 'Date', value: r => r.date }, { label: 'Type', value: r => r.type },
+      { label: 'Amount', value: r => pesosPlain(r.amount) }, { label: 'Balance', value: r => pesosPlain(r.balance) },
+      { label: 'Method', value: r => r.method }, { label: 'Reference', value: r => r.ref || '' },
+    ]), 'text/csv');
+  }));
+
+  mount.querySelectorAll('[data-sched]').forEach(b => b.addEventListener('click', async () => {
+    const loan = await get('loans', b.dataset.sched);
+    if (loan.memberId !== user.memberId) return; // defence in depth: never show someone else's loan
+    const d = drawer({ title: 'Repayment schedule', subtitle: `${money(loan.principal)} · ${loan.termMonths} months · ${loan.ratePct}% per month`,
+      body: `<div class="card flush"><div class="tbl-wrap"><table class="rtable"><thead><tr><th>#</th><th>Due</th><th class="num">Principal</th><th class="num">Interest</th><th class="num">Total</th><th>Status</th></tr></thead><tbody>
+      ${loan.schedule.map(r => { const paid = r.paidPrincipal >= r.principal && r.paidInterest >= r.interest; const late = !paid && today() > r.graceUntil;
+        return `<tr><td data-label="#">${r.n}</td><td data-label="Due" class="lead">${fmtDate(r.dueDate)}</td><td data-label="Principal" class="num">${money(r.principal)}</td><td data-label="Interest" class="num">${money(r.interest)}</td><td data-label="Total" class="num">${money(r.total)}</td>
+        <td data-label="Status">${paid ? '<span class="badge ok">Paid</span>' : late ? '<span class="badge danger">Overdue</span>' : '<span class="badge neutral">Upcoming</span>'}</td></tr>`; }).join('')}</tbody></table></div></div>` });
+  }));
+
+  mount.querySelector('#reqLoan')?.addEventListener('click', async () => {
+    const key = uid(); let sent = false;
+    await modal({
+      title: 'Request a loan', size: 'sm', subtitle: `You can borrow up to ${money(capacity)}.`,
+      body: `${moneyField({ name: 'amount', label: 'Amount you need', value: null })}
+        <label>Term (months)<input name="term" type="number" min="1" max="${policy.loanTermMonths}" value="${policy.loanTermMonths}" required></label>
+        <label>Purpose<input name="purpose" autocomplete="off" placeholder="e.g. tuition, small business"></label>
+        <p class="hint">Interest: ${policy.loanInterestRatePct}% per month on the remaining balance.</p>`,
+      actions: [{ label: 'Cancel', value: false }, { label: 'Send request', kind: 'primary', onClick: async api => {
+        const f = api.form.elements; const c = parsePesos(f.amount.value);
+        if (!c) throw new Error('Enter the amount, e.g. 5,000.00.');
+        if (c > capacity) throw new Error(`That is above your limit of ${money(capacity)}.`);
+        await createLoan({ principal: c, termMonths: Number(f.term.value), purpose: f.purpose.value, key }); sent = true;
+      } }],
+    });
+    if (sent) { toast('Request sent. The officers will review it.', 'success'); tab = 'loans'; renderPortal(mount, ctx); }
+  });
+
+  /* Loan estimator (read-only; uses the same schedule builder as real loans). */
+  const est = mount.querySelector('#est');
+  if (est) {
+    const out = mount.querySelector('#estOut');
+    const paint = () => {
+      const c = parsePesos(est.amount.value);
+      const term = Math.max(1, Math.min(60, Number(est.term.value) || 1));
+      if (!c) { out.innerHTML = '<p class="hint">Enter an amount to see the estimate.</p>'; return; }
+      if (c > capacity) { out.innerHTML = alertBox('warn', `That is above your limit of <b>${money(capacity)}</b>.`); return; }
+      const rows = buildSchedule(c, term, policy.loanInterestRatePct, today(), 0);
+      const interest = rows.reduce((s, r) => s + r.interest, 0);
+      out.innerHTML = `<dl class="kv"><dt>First monthly payment</dt><dd>${money(rows[0].total)}</dd><dt>Total interest</dt><dd>${money(interest)}</dd><dt class="total">Total to repay</dt><dd class="total">${money(c + interest)}</dd></dl>`;
+    };
+    est.addEventListener('input', paint); est.addEventListener('submit', e => e.preventDefault()); paint();
+  }
+}

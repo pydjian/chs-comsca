@@ -1,0 +1,72 @@
+/* Service worker: caches the app shell (HTML/CSS/JS) so it loads fast. It never touches data — all records come live from Supabase
+   (cross-origin requests are ignored below). */
+
+const CACHE = 'comsca-chs-v3';
+const PRECACHE = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './css/app.css',
+  './icons/icon.svg',
+'./js/main.js',
+  './js/icons.js',
+  './js/ui.js',
+  './js/queries.js',
+  './js/db.js',
+  './js/config.js',
+  './js/supa.js',
+  './js/auth.js',
+  './js/ledger.js',
+  './js/domain.js',
+  './js/views/auth.js',
+  './js/views/dashboard.js',
+  './js/views/portal.js',
+  './js/views/members.js',
+  './js/views/collections.js',
+  './js/views/loans.js',
+  './js/views/reports.js',
+  './js/views/audit.js',
+  './js/views/settings.js',
+];
+
+self.addEventListener('install', event => {
+  event.waitUntil(
+    caches.open(CACHE).then(cache => cache.addAll(PRECACHE)).then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil(
+    caches.keys()
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', event => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  event.respondWith(
+    caches.match(request).then(cached => {
+      if (cached) {
+        // Refresh the cache in the background (stale-while-revalidate).
+        fetch(request).then(fresh => {
+          if (fresh.ok) caches.open(CACHE).then(c => c.put(request, fresh.clone()));
+        }).catch(() => {});
+        return cached;
+      }
+      return fetch(request)
+        .then(response => {
+          if (response.ok && response.type === 'basic') {
+            const clone = response.clone();
+            caches.open(CACHE).then(c => c.put(request, clone));
+          }
+          return response;
+        })
+        .catch(() => caches.match('./index.html')); // SPA offline fallback
+    })
+  );
+});

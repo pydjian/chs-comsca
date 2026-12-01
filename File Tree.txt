@@ -1,0 +1,16 @@
+/
+├── index.html
+├── manifest.webmanifest
+├── sw.js                     # cache v2
+├── UI-UX-AUDIT.md
+├── css/app.css               # design system
+├── icons/icon.svg
+└── js/
+    ├── main.js               # shell, role-aware router, nav, connectivity, idle lock
+    ├── ui.js                 # modal/drawer/tabs/picker/pager/money inputs/CSV
+    ├── icons.js              # inline SVG icons
+    ├── queries.js            # read-models (no N+1)
+    ├── db.js  crypto.js  auth.js  ledger.js  domain.js   # unchanged
+    └── views/
+        ├── auth.js  dashboard.js  portal.js  members.js
+        ├── collections.js  loans.js  reports.js  audit.js  settings.js

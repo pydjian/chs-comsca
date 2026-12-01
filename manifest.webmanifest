@@ -1,0 +1,16 @@
+{
+  "name": "CoMSCA — Cabalinadan High School",
+  "short_name": "CoMSCA",
+  "description": "Community Managed Savings and Credit Association — local-first financial management.",
+  "id": "/comsca-chs/",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b3d2e",
+  "theme_color": "#0b3d2e",
+  "categories": ["finance", "productivity"],
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
