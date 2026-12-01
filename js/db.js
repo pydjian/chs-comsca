@@ -50,7 +50,7 @@ const loaders = {
       const schedule = (by.get(l.id) || []).sort((a, b) => a.n - b.n);
       let bal = n(l.principal); for (const s of schedule) { bal -= s.principal; s.balanceAfter = bal; }
       return { id: l.id, memberId: l.member_id, cycleId: l.cycle_id, policyId: l.policy_id, principal: n(l.principal), termMonths: l.term_months,
-        ratePct: Number(l.rate_pct), graceDays: l.grace_days, penaltyRatePct: Number(l.penalty_rate_pct), purpose: l.purpose || '', status: l.status, schedule,
+        ratePct: Number(l.rate_pct), interestMethod: l.interest_method || 'flat', graceDays: l.grace_days, penaltyRatePct: Number(l.penalty_rate_pct), purpose: l.purpose || '', status: l.status, schedule,
         paidPrincipal: schedule.reduce((s, r) => s + r.paidPrincipal, 0), paidInterest: schedule.reduce((s, r) => s + r.paidInterest, 0),
         paidPenalty: schedule.reduce((s, r) => s + r.paidPenalty, 0), createdAt: l.requested_at, createdBy: l.requested_by,
         createdByName: names.get(l.requested_by) || '', requestedByMember: l.requested_by_member,

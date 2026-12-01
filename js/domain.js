@@ -8,13 +8,13 @@ import { session } from './auth.js';
 /* ---------------- Policy (versioned, effective-dated, two-person approval) ---------------- */
 const POLICY_MAP = {                 // UI name           → stored name
   orgName: 'org_name', shareValue: 'share_value', minContribution: 'min_contribution', maxContribution: 'max_contribution',
-  cycleMonths: 'cycle_months', loanInterestRatePct: 'loan_rate_pct', loanMaxMultiplier: 'loan_multiplier', loanTermMonths: 'loan_term_months',
+  cycleMonths: 'cycle_months', loanInterestRatePct: 'loan_rate_pct', loanInterestMethod: 'loan_interest_method', loanMaxMultiplier: 'loan_multiplier', loanTermMonths: 'loan_term_months',
   loanGraceDays: 'grace_days', penaltyRatePct: 'penalty_rate_pct', dividendPayoutPct: 'payout_pct',
   dualControlThreshold: 'dual_control_threshold', digitalMethods: 'digital_methods', requireDigitalReference: 'require_digital_ref',
 };
 export const DEFAULT_POLICY = {
   orgName: 'Cabalinadan High School CoMSCA', currency: 'PHP', shareValue: 10000, minContribution: 5000, maxContribution: 5_000_000,
-  cycleMonths: 12, loanInterestRatePct: 2, loanMaxMultiplier: 3, loanTermMonths: 12, loanGraceDays: 15, penaltyRatePct: 1,
+  cycleMonths: 12, loanInterestRatePct: 2, loanInterestMethod: 'flat', loanMaxMultiplier: 3, loanTermMonths: 12, loanGraceDays: 15, penaltyRatePct: 1,
   dividendPayoutPct: 70, dualControlThreshold: 500_000, digitalMethods: ['GCash', 'Maya', 'Bank Transfer'], requireDigitalReference: true,
 };
 export const toStoredPolicy = patch => Object.fromEntries(Object.entries(patch).filter(([k]) => POLICY_MAP[k]).map(([k, v]) => [POLICY_MAP[k], v]));
@@ -104,10 +104,13 @@ export async function reverseExpense(id, reason) { await rpc('rpc_reverse_expens
 
 /* ---------------- Loans ---------------- */
 /** Preview only (the database builds the real schedule at release, with the same rules). */
-export function buildSchedule(principal, termMonths, monthlyRatePct, startDate, graceDays = 0) {
-  const rows = []; const base = Math.floor(principal / termMonths); let outstanding = principal, allocated = 0;
+export function buildSchedule(principal, termMonths, monthlyRatePct, startDate, graceDays = 0, method = 'flat') {
+  // flat:      interest = principal x monthly rate x term, spread evenly (last instalment absorbs rounding).
+  // declining: monthly rate x the balance still owed that month.
+  const rows = []; const base = Math.floor(principal / termMonths); let outstanding = principal, allocated = 0, intAllocated = 0;
+  const totalInterest = Math.round(principal * monthlyRatePct / 100 * termMonths); const baseInt = Math.floor(totalInterest / termMonths);
   for (let n = 1; n <= termMonths; n++) {
-    const interest = Math.round(outstanding * monthlyRatePct / 100);
+    const interest = method === 'declining' ? Math.round(outstanding * monthlyRatePct / 100) : n === termMonths ? totalInterest - intAllocated : baseInt; intAllocated += interest;
     const part = n === termMonths ? principal - allocated : base; allocated += part;
     const due = addMonths(startDate, n); const g = new Date(due + 'T00:00:00'); g.setDate(g.getDate() + graceDays);
     rows.push({ n, dueDate: due, graceUntil: g.toLocaleDateString('en-CA'), principal: part, interest, total: part + interest, balanceAfter: outstanding - part, paidPrincipal: 0, paidInterest: 0, paidPenalty: 0 });
