@@ -1,7 +1,7 @@
 /* Service worker: caches the app shell (HTML/CSS/JS) so it loads fast. It never touches data — all records come live from Supabase
    (cross-origin requests are ignored below). */
 
-const CACHE = 'comsca-chs-v4';
+const CACHE = 'comsca-chs-v5';
 const PRECACHE = [
   './',
   './index.html',
@@ -31,7 +31,8 @@ const PRECACHE = [
 
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(CACHE).then(cache => cache.addAll(PRECACHE)).then(() => self.skipWaiting())
+    // cache:'reload' skips the browser's HTTP cache (GitHub Pages sends max-age=600), so a new version never re-caches stale files.
+    caches.open(CACHE).then(cache => cache.addAll(PRECACHE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())
   );
 });
 
@@ -53,7 +54,7 @@ self.addEventListener('fetch', event => {
     caches.match(request).then(cached => {
       if (cached) {
         // Refresh the cache in the background (stale-while-revalidate).
-        fetch(request).then(fresh => {
+        fetch(request, { cache: 'no-cache' }).then(fresh => {
           if (fresh.ok) caches.open(CACHE).then(c => c.put(request, fresh.clone()));
         }).catch(() => {});
         return cached;
