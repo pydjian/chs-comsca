@@ -63,6 +63,10 @@ async function policyTab({ pane, user, ctx }) {
          <label>Default cycle length (months)<input name="cycleMonths" type="number" min="1" max="60" value="${p.cycleMonths}" required></label></div></div>
       <div class="card form-section"><h3>Loans <small>what members can borrow</small></h3><div class="form-grid">
         ${pct('Interest (per month)', p.loanInterestRatePct, { name: 'loanInterestRatePct' })}
+        <label>Interest method<select name="loanInterestMethod">
+          <option value="flat" ${p.loanInterestMethod !== 'declining' ? 'selected' : ''}>Flat — rate × original amount × months</option>
+          <option value="declining" ${p.loanInterestMethod === 'declining' ? 'selected' : ''}>Declining balance — rate × amount still owed</option></select>
+          <span class="hint">Example: ₱15,000 for 3 months at 2.5% → flat ₱1,125 interest; declining ₱750. Applies to loans requested after this takes effect.</span></label>
         <label>Borrowing limit (× savings)<input name="loanMaxMultiplier" type="number" step="0.5" min="0.5" max="10" value="${p.loanMaxMultiplier}" required></label>
         <label>Default term (months)<input name="loanTermMonths" type="number" min="1" max="60" value="${p.loanTermMonths}" required></label>
         <label>Grace period (days)<input name="loanGraceDays" type="number" min="0" max="60" value="${p.loanGraceDays}" required></label></div></div>
@@ -78,10 +82,10 @@ async function policyTab({ pane, user, ctx }) {
     </form>`;
 
   const LAB = { shareValue: ['Share value', 'c'], minContribution: ['Minimum contribution', 'c'], maxContribution: ['Maximum contribution', 'c'], cycleMonths: ['Cycle length (months)'],
-    loanInterestRatePct: ['Loan interest %/mo'], loanMaxMultiplier: ['Borrowing limit ×'], loanTermMonths: ['Default term (months)'], loanGraceDays: ['Grace days'],
+    loanInterestRatePct: ['Loan interest %/mo'], loanInterestMethod: ['Interest method'], loanMaxMultiplier: ['Borrowing limit ×'], loanTermMonths: ['Default term (months)'], loanGraceDays: ['Grace days'],
     penaltyRatePct: ['Late penalty %/mo'], dividendPayoutPct: ['Share-out %'], dualControlThreshold: ['Two-person approval from', 'c'],
     digitalMethods: ['Digital channels'], requireDigitalReference: ['Reference required'] };
-  const fmt = (k, v) => LAB[k][1] === 'c' ? money(v) : Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v);
+  const fmt = (k, v) => k === 'loanInterestMethod' ? (v === 'declining' ? 'Declining balance' : 'Flat') : LAB[k][1] === 'c' ? money(v) : Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v);
 
   wirePolicyDecisions(pane, ctx);
   const form = pane.querySelector('#pf'); const err = pane.querySelector('#pe');
@@ -90,7 +94,7 @@ async function policyTab({ pane, user, ctx }) {
     const f = form.elements; const cents = n => parsePesos(f[n].value);
     const next = {
       shareValue: cents('shareValue'), minContribution: cents('minContribution'), maxContribution: cents('maxContribution'), dualControlThreshold: cents('dualControlThreshold'),
-      cycleMonths: +f.cycleMonths.value, loanInterestRatePct: +f.loanInterestRatePct.value, loanMaxMultiplier: +f.loanMaxMultiplier.value,
+      cycleMonths: +f.cycleMonths.value, loanInterestRatePct: +f.loanInterestRatePct.value, loanInterestMethod: f.loanInterestMethod.value, loanMaxMultiplier: +f.loanMaxMultiplier.value,
       loanTermMonths: +f.loanTermMonths.value, loanGraceDays: +f.loanGraceDays.value, penaltyRatePct: +f.penaltyRatePct.value, dividendPayoutPct: +f.dividendPayoutPct.value,
       digitalMethods: f.digitalMethods.value.split(',').map(s => s.trim()).filter(Boolean), requireDigitalReference: f.requireDigitalReference.checked,
     };
@@ -114,7 +118,7 @@ async function policyTab({ pane, user, ctx }) {
 }
 
 const STORED_LABELS = { org_name: 'Association name', share_value: 'Share value (centavos)', min_contribution: 'Minimum contribution (centavos)', max_contribution: 'Maximum contribution (centavos)',
-  cycle_months: 'Cycle length (months)', loan_rate_pct: 'Loan interest %/month', loan_multiplier: 'Borrowing limit (× savings)', loan_term_months: 'Default loan term (months)', grace_days: 'Grace period (days)',
+  cycle_months: 'Cycle length (months)', loan_rate_pct: 'Loan interest %/month', loan_interest_method: 'Interest method', loan_multiplier: 'Borrowing limit (× savings)', loan_term_months: 'Default loan term (months)', grace_days: 'Grace period (days)',
   penalty_rate_pct: 'Late penalty %', payout_pct: 'Share-out % of net income', dual_control_threshold: 'Two-person approval from (centavos)', digital_methods: 'Digital channels', require_digital_ref: 'Reference required' };
 
 /* policy decision buttons are wired at the end of policyTab via this helper */

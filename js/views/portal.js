@@ -60,7 +60,7 @@ export async function renderPortal(mount, ctx) {
       ${l.status === 'active' ? `
         <dl class="kv"><dt>Outstanding</dt><dd>${money(loanOutstanding(l))}</dd>
         <dt>Next payment</dt><dd>${nx ? `${money(nx.owed)} · ${fmtDate(nx.dueDate)}` : '—'}</dd>
-        <dt>Interest rate</dt><dd>${l.ratePct}% per month</dd></dl>
+        <dt>Interest rate</dt><dd>${l.ratePct}% per month (${l.interestMethod === 'declining' ? 'declining balance' : 'flat'})</dd></dl>
         <div class="progress" style="margin-top:.8rem" role="progressbar" aria-valuenow="${t.totalDue ? Math.round(t.totalPaid / t.totalDue * 100) : 0}" aria-valuemin="0" aria-valuemax="100"><i style="width:${t.totalDue ? Math.round(t.totalPaid / t.totalDue * 100) : 0}%"></i></div>
         <p class="hint" style="margin-top:.4rem">${money(t.totalPaid)} paid of ${money(t.totalDue)}</p>`
       : `<p class="hint">${l.status === 'pending' ? 'Waiting for approval by an administrator.' : l.status === 'approved' ? 'Approved. The treasurer will release the funds.' : l.status === 'rejected' ? `Not approved${l.rejectionReason ? ': ' + esc(l.rejectionReason) : '.'}` : `Fully repaid${l.closedAt ? ' on ' + fmtDate(l.closedAt) : ''}.`}</p>`}
@@ -151,7 +151,7 @@ export async function renderPortal(mount, ctx) {
       body: `${moneyField({ name: 'amount', label: 'Amount you need', value: null })}
         <label>Term (months)<input name="term" type="number" min="1" max="${policy.loanTermMonths}" value="${policy.loanTermMonths}" required></label>
         <label>Purpose<input name="purpose" autocomplete="off" placeholder="e.g. tuition, small business"></label>
-        <p class="hint">Interest: ${policy.loanInterestRatePct}% per month on the remaining balance.</p>`,
+        <p class="hint">Interest: ${policy.loanInterestRatePct}% per month ${policy.loanInterestMethod === 'declining' ? 'on the remaining balance' : 'on the original amount (flat)'}.</p>`,
       actions: [{ label: 'Cancel', value: false }, { label: 'Send request', kind: 'primary', onClick: async api => {
         const f = api.form.elements; const c = parsePesos(f.amount.value);
         if (!c) throw new Error('Enter the amount, e.g. 5,000.00.');
@@ -171,7 +171,7 @@ export async function renderPortal(mount, ctx) {
       const term = Math.max(1, Math.min(60, Number(est.term.value) || 1));
       if (!c) { out.innerHTML = '<p class="hint">Enter an amount to see the estimate.</p>'; return; }
       if (c > capacity) { out.innerHTML = alertBox('warn', `That is above your limit of <b>${money(capacity)}</b>.`); return; }
-      const rows = buildSchedule(c, term, policy.loanInterestRatePct, today(), 0);
+      const rows = buildSchedule(c, term, policy.loanInterestRatePct, today(), 0, policy.loanInterestMethod);
       const interest = rows.reduce((s, r) => s + r.interest, 0);
       out.innerHTML = `<dl class="kv"><dt>First monthly payment</dt><dd>${money(rows[0].total)}</dd><dt>Total interest</dt><dd>${money(interest)}</dd><dt class="total">Total to repay</dt><dd class="total">${money(c + interest)}</dd></dl>`;
     };

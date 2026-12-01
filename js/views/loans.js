@@ -159,7 +159,7 @@ export async function renderLoans(mount, ctx) {
         <div class="form-grid">
           ${moneyField({ name: 'principal', label: 'Amount requested' })}
           <label>Term (months)<input name="termMonths" type="number" min="1" max="60" value="${policy.loanTermMonths}" required></label>
-          <label>Interest (% per month)<input name="ratePct" type="number" value="${policy.loanInterestRatePct}" readonly tabindex="-1"><span class="hint">Set by the approved policy. Changing it needs a policy change in Settings.</span></label>
+          <label>Interest (% per month)<input name="ratePct" type="number" value="${policy.loanInterestRatePct}" readonly tabindex="-1"><span class="hint">Set by the approved policy (${policy.loanInterestMethod === 'declining' ? 'declining balance' : 'flat rate'}). Changing it needs a policy change in Settings.</span></label>
           <label>Purpose<input name="purpose" placeholder="e.g. tuition, small business" autocomplete="off"></label>
         </div>
         <div id="preview"></div>`,
@@ -177,7 +177,7 @@ export async function renderLoans(mount, ctx) {
           const over = m && principal > ceiling;
           if (over) html += alertBox('danger', `Over the limit. The most ${esc(m.name)} can borrow is <b>${money(ceiling)}</b>.`);
           if (principal > 0 && !over) {
-            const rows = buildSchedule(principal, term, rate, today(), 0); const interest = rows.reduce((a, r) => a + r.interest, 0);
+            const rows = buildSchedule(principal, term, rate, today(), 0, policy.loanInterestMethod); const interest = rows.reduce((a, r) => a + r.interest, 0);
             html += `<div class="receipt"><div class="hint">Estimated repayment</div><dl class="kv" style="margin-top:.4rem">
               <dt>First monthly payment</dt><dd>${money(rows[0].total)}</dd><dt>Last monthly payment</dt><dd>${money(rows[rows.length - 1].total)}</dd>
               <dt>Total interest</dt><dd>${money(interest)}</dd><dt class="total">Total to repay</dt><dd class="total">${money(principal + interest)}</dd></dl></div>`;
@@ -215,7 +215,7 @@ export async function renderLoans(mount, ctx) {
     const latestRep = [...reps].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
     const od = loanOverdue(loan); const nx = nextInstalment(loan); const t = loanTotals(loan);
     const projected = !loan.schedule.length;
-    const sched = projected ? buildSchedule(loan.principal, loan.termMonths, loan.ratePct, today(), policy.loanGraceDays) : loan.schedule;
+    const sched = projected ? buildSchedule(loan.principal, loan.termMonths, loan.ratePct, today(), policy.loanGraceDays, loan.interestMethod) : loan.schedule;
     const dual = loan.principal >= policy.dualControlThreshold && loan.createdBy === user.id;
     const paidCount = loan.schedule.filter(r => r.paidPrincipal >= r.principal && r.paidInterest >= r.interest).length;
 
@@ -234,7 +234,7 @@ export async function renderLoans(mount, ctx) {
 
     const d = drawer({
       title: `${money(loan.principal)} · ${m?.name || ''}`,
-      subtitle: `${esc(m?.memberNo || '')} · ${loan.termMonths} months at ${loan.ratePct}% per month · ${badgeForStatus(od.count ? 'overdue' : loan.status)}`,
+      subtitle: `${esc(m?.memberNo || '')} · ${loan.termMonths} months at ${loan.ratePct}% per month (${loan.interestMethod === 'declining' ? 'declining balance' : 'flat'}) · ${badgeForStatus(od.count ? 'overdue' : loan.status)}`,
       body: `
         <div class="card"><div class="life" role="list" aria-label="Loan progress">${stages.map((s, i) => `
           <div class="s ${cls(i)}" role="listitem"><span class="b">${cls(i) === 'done' ? icon('check', 14) : cls(i) === 'bad' ? icon('x', 14) : i + 1}</span><span>${s.k}</span><small>${esc(s.sub || '')}</small></div>`).join('')}</div></div>
