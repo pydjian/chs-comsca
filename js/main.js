@@ -10,6 +10,7 @@ import { pipelineCounts } from './queries.js';
 import { renderSetup, renderLogin } from './views/auth.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderPortal } from './views/portal.js';
+import { openChangePassword } from './views/account.js';
 import { renderMembers } from './views/members.js';
 import { renderCollections } from './views/collections.js';
 import { renderLoans } from './views/loans.js';
@@ -91,6 +92,7 @@ function buildShell() {
         <div class="me">
           <span class="avatar" aria-hidden="true">${esc(initials(user.name))}</span>
           <div class="who"><b>${esc(user.name)}</b><span>${esc(ROLES[user.role])}</span></div>
+          <button class="icon-btn" id="changePw" aria-label="Change password" title="Change password">${icon('key', 18)}</button>
           <button class="icon-btn" id="signOut" aria-label="Sign out" title="Sign out">${icon('logout', 18)}</button>
         </div>
       </aside>
@@ -106,6 +108,7 @@ function buildShell() {
     </div>
     <nav class="bottom-nav" id="bottomNav" aria-label="Main"></nav>`;
   document.getElementById('signOut').addEventListener('click', signOut);
+  document.getElementById('changePw').addEventListener('click', openChangePassword);
   paintConnectivity();
   refreshShell();
 }
@@ -156,10 +159,12 @@ function openMore(rest) {
     title: user.name, subtitle: esc(ROLES[user.role]), size: 'sm',
     body: `<div class="stack-sm">
       ${rest.map(r => `<a class="btn block" style="justify-content:flex-start" href="${r.path}" data-go>${icon(r.icon, 18)}${esc(r.label)}</a>`).join('')}
+      <button type="button" class="btn block" data-pw style="justify-content:flex-start">${icon('key', 18)}Change password</button>
       <button type="button" class="btn block outline-danger" data-out style="justify-content:flex-start">${icon('logout', 18)}Sign out</button></div>`,
     actions: [{ label: 'Close' }],
   });
   document.querySelectorAll('.modal [data-go]').forEach(a => a.addEventListener('click', () => document.querySelector('.modal [data-close]')?.click()));
+  document.querySelector('.modal [data-pw]')?.addEventListener('click', () => { document.querySelector('.modal [data-close]')?.click(); setTimeout(openChangePassword, 60); });
   document.querySelector('.modal [data-out]')?.addEventListener('click', () => { document.querySelector('.modal [data-close]')?.click(); signOut(); });
 }
 

@@ -1,7 +1,7 @@
 /* Service worker: caches the app shell (HTML/CSS/JS) so it loads fast. It never touches data — all records come live from Supabase
    (cross-origin requests are ignored below). */
 
-const CACHE = 'comsca-chs-v5';
+const CACHE = 'comsca-chs-v6';
 const PRECACHE = [
   './',
   './index.html',
@@ -27,6 +27,7 @@ const PRECACHE = [
   './js/views/reports.js',
   './js/views/audit.js',
   './js/views/settings.js',
+  './js/views/account.js',
 ];
 
 self.addEventListener('install', event => {

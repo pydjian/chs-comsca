@@ -68,7 +68,16 @@ export async function createUser({ name, username, password, role, memberId = nu
   const r = await callFunction('admin-users', { action: 'create', name, username, password, role, memberId }); invalidate(); return r;
 }
 export async function resetPassword(userId, password) { return callFunction('admin-users', { action: 'reset_password', userId, password }); }
-export async function changeOwnPassword(password) {
-  const c = await sb(); const { error } = await c.auth.updateUser({ password }); if (error) throw friendly(error);
+/** Change the signed-in user's own password. The current password is re-checked first, so a borrowed, unlocked device can't change it. */
+export async function changeOwnPassword(currentPassword, newPassword) {
+  if (!current) throw new Error('You are signed out. Please sign in again.');
+  if (String(newPassword).length < 10) throw new Error('The new password must be at least 10 characters.');
+  if (newPassword === currentPassword) throw new Error('Choose a password different from your current one.');
+  const c = await sb();
+  const check = await c.auth.signInWithPassword({ email: emailFor(current.username), password: currentPassword });
+  if (check.error) throw new Error(/invalid login|credentials/i.test(check.error.message) ? 'Your current password is wrong.' : friendly(check.error).message);
+  const { error } = await c.auth.updateUser({ password: newPassword });
+  if (error) throw friendly(error);
+  try { await rpc('rpc_log_password_change'); } catch { /* the password is already changed; the audit note is best-effort */ }
 }
 export async function setUserStatus(userId, status) { await rpc('rpc_set_user_status', { p_user: userId, p_status: status }); invalidate(); }

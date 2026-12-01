@@ -10,7 +10,7 @@ import { verifyAll, today } from '../ledger.js';
 const A = { q: '', type: 'all', from: '', to: '', page: 1 };
 
 const LABELS = {
-  'system.setup': 'System set up', 'user.create': 'User created', 'user.password_reset': 'Password reset', 'user.status': 'User status changed',
+  'system.setup': 'System set up', 'user.create': 'User created', 'user.password_reset': 'Password reset', 'user.password_change': 'Password changed by user', 'user.status': 'User status changed',
   'member.create': 'Member added', 'member.update': 'Member updated', 'member.status': 'Member status changed',
   'savings.contribution': 'Contribution recorded', 'savings.withdrawal': 'Withdrawal recorded', 'savings.reverse': 'Entry reversed',
   'expense.record': 'Expense recorded', 'expense.request': 'Expense awaiting approval', 'expense.approve': 'Expense approved', 'expense.reject': 'Expense rejected', 'expense.reverse': 'Expense reversed',
