@@ -36,11 +36,11 @@ a{color:var(--brand-2)}
 @keyframes authIn{from{opacity:0;transform:translateY(14px) scale(.985)}}
 @media (min-width:980px){
   .auth-wrap{grid-template-columns:minmax(0,1.15fr) minmax(480px,.85fr);padding:0;place-items:stretch;min-height:100vh;background:var(--bg)}
-  .auth-wrap::before{position:sticky;top:0;height:100vh;align-self:start;content:"Every peso recorded,\A verified and shared fairly.";white-space:pre-line;display:flex;align-items:flex-end;padding:3.5rem;
+  .auth-wrap::before{box-sizing:border-box;position:sticky;top:0;height:100vh;height:100dvh;align-self:start;content:"Every peso recorded,\A verified and shared fairly.";white-space:pre-line;display:flex;align-items:flex-end;padding:3.5rem;
     font-family:var(--serif);font-size:2.1rem;line-height:1.25;color:#f4efe0;letter-spacing:-.01em;
     background:
-      url('../icons/logo.png') 50% 36%/230px no-repeat,
-      radial-gradient(circle at 50% 36%,#ffffff 0 128px,#c9a24b 129px 132px,#ffffff14 133px 190px,transparent 191px),
+      url('../icons/logo.png') 50% calc(38vh - 100px)/200px 200px no-repeat,
+      radial-gradient(circle at 50% 38vh,#ffffff 0 112px,#c9a24b 113px 116px,#ffffff14 117px 170px,transparent 171px),
       radial-gradient(520px 320px at 90% 0,#c9a24b33,transparent 70%),
       radial-gradient(circle at 15% 105%,#ffffff0d 0 260px,transparent 261px),
       linear-gradient(165deg,#0d5240 0%,#08362a 55%,#05261c 100%)}
