@@ -224,6 +224,7 @@ export async function dashboardStats() {
     savingsLiability: b.get('2000') || 0, loansOutstanding: active.reduce((s, l) => s + loanOutstanding(l), 0),
     interestIncome: b.get('4000') || 0, penaltyIncome: b.get('4200') || 0, retainedEarnings: b.get('3000') || 0, dividendsPayable: b.get('2100') || 0, socialFund: b.get('2200') || 0,
     activeMemberCount: members.length, activeLoanCount: active.length, pendingLoans: loans.filter(l => l.status === 'pending').length,
-    overdueLoans: active.filter(l => l.schedule.some(r => r.paidPrincipal < r.principal && t > r.graceUntil)).length,
+    overdueLoans: active.filter(l => l.schedule.some(r => (r.principal - r.paidPrincipal) + (r.interest - r.paidInterest) > 0 && t > r.graceUntil)).length,
+    lendable: Math.max(0, (b.get('1000') || 0) + (b.get('1010') || 0) - (b.get('2200') || 0)),
   };
 }

@@ -39,6 +39,7 @@ export async function renderSocial(mount, ctx) {
     { id: 'members', label: 'By member', icon: 'users' },
     { id: 'shareouts', label: 'Share-outs', icon: 'history', count: shares.length ? new Set(shares.map(s => s.cycleId)).size : null },
   ];
+  { const want = ctx.params.get('tab'); if (want && tabs.some(t => t.id === want)) { state.tab = want; ctx.params.delete('tab'); } }
   if (!tabs.some(t => t.id === state.tab)) state.tab = 'requests';
 
   mount.innerHTML = `

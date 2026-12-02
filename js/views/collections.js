@@ -51,6 +51,7 @@ export async function renderCollections(mount, ctx) {
   const memberOf = new Map(allMembers.map(m => [m.id, m]));
 
   if (ctx.params.get('member')) { state.tab = 'entry'; state.entryMember = ctx.params.get('member'); ctx.params.delete('member'); history.replaceState(null, '', '#/collections'); }
+  { const want = ctx.params.get('tab'); if (want && ['sheet', 'entry', 'expenses', 'history'].includes(want)) { state.tab = want; ctx.params.delete('tab'); } }
   if (!cycle && state.tab !== 'history' && state.tab !== 'expenses') state.tab = 'history';
 
   const tabs = [

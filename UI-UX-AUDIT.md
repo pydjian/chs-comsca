@@ -48,3 +48,20 @@ New: `js/icons.js`, `js/queries.js`, `js/views/{auth,dashboard,portal,members,co
 Rewritten: `css/app.css`, `js/ui.js`, `js/main.js`, `sw.js` (cache v2, new precache list)
 Removed: `js/views/{core,money,admin}.js`
 Untouched: `db.js`, `crypto.js`, `auth.js`, `ledger.js`, `domain.js`, `index.html`, manifest.
+
+---
+
+## Dashboard audit (staff) — findings and what changed
+
+| # | Finding | Fix |
+|---|---------|-----|
+| 1 | "Needs attention" only covered loans and the cycle. Expenses awaiting a second approver, policy proposals, unpaid dividends and Social Fund requests were invisible. | Queue now covers every pipeline, shows only what the signed-in role can act on, is sorted urgent → action → info, and each row deep-links to the right tab. Rows for the user's own pending items say "awaiting another officer" instead of offering an action they cannot take. |
+| 2 | The dashboard waited for a full ledger verification (`rpc_verify_integrity`) on every load. | Page paints first; verification loads after, is cached 5 min, has a "Verify again" button, and adds an urgent queue row only if it fails. |
+| 3 | Overdue count on the KPI and the queue used different rules (principal-only vs principal + interest). | One definition everywhere (an instalment with anything unpaid past its grace date). |
+| 4 | Reversed savings entries were still counted in the monthly chart and in member balances (`queries.js`). | Reversed rows are skipped. |
+| 5 | "Net income this cycle" showed lifetime interest/penalty totals underneath. | Sub-text now comes from the same cycle income statement. |
+| 6 | "Funds held" tooltip text mixed in Social Fund and lendable figures. | Separate "Lendable funds" (cash + digital − Social Fund, the same rule the database enforces) and "Social Fund" tiles. |
+| 7 | Recent transactions labelled expenses, dividends and Social Fund entries as a generic "Entry". | Full label set, plus a "Reversal" badge. |
+| 8 | No quick action for expenses; no view of who still has to pay this month. | "Record expense" action; "This week" card with instalments due in 7 days, overdue total, pending approvals and members still to collect from. |
+| 9 | Layout: cycle card, integrity card and chart competed in a two-column split with large empty gaps. | Queue full width → six-tile KPI row → chart + recent transactions beside cycle / this week / integrity. On phones the side cards come first. |
+| 10 | A missing table (migration not run) would break the whole page. | Optional readers fail soft (the page loads, that item is simply absent). |

@@ -16,6 +16,7 @@ export async function memberSummaries() {
     return out.get(id);
   };
   for (const s of savings) {
+    if (s.reversedAt) continue;   // a reversed entry has been cancelled by a compensating journal entry
     const m = get(s.memberId);
     if (s.type === 'withdrawal') { m.balance -= s.amount; m.withdrawn += s.amount; }
     else { m.balance += s.amount; m.contributed += s.amount; }
@@ -80,7 +81,7 @@ export async function pipelineCounts() {
 export async function recentJournal(n = 8) {
   const rows = await all('journal');
   return rows.sort((a, b) => b.seq - a.seq).slice(0, n).map(e => ({
-    id: e.id, date: e.date, memo: e.memo, refType: e.refType,
+    id: e.id, date: e.date, memo: e.memo, refType: e.refType, reversal: Boolean(e.reversesId),
     amount: e.lines.reduce((s, l) => s + l.dr, 0),
   }));
 }
@@ -88,7 +89,7 @@ export async function recentJournal(n = 8) {
 /** Contributions per calendar month inside the cycle (net of withdrawals not shown). */
 export async function monthlyContributions(cycle, maxMonths = 6) {
   if (!cycle) return [];
-  const rows = (await all('savings')).filter(r => r.cycleId === cycle.id && r.type === 'contribution');
+  const rows = (await all('savings')).filter(r => r.cycleId === cycle.id && r.type === 'contribution' && !r.reversedAt);
   const byMonth = new Map();
   for (const r of rows) byMonth.set(r.date.slice(0, 7), (byMonth.get(r.date.slice(0, 7)) || 0) + r.amount);
   const now = today().slice(0, 7);
@@ -112,10 +113,59 @@ export async function nextMemberNo() {
   return `${prefix}${String(max + 1).padStart(width, '0')}`;
 }
 
-/** Facts the dashboard queue needs, in one call. */
-export async function attentionFacts() {
-  const [counts, b, integrity] = await Promise.all([pipelineCounts(), balances(), verifyAll()]);
-  return { counts, cash: b.get('1000') || 0, digital: b.get('1010') || 0, integrity };
+/** One reader that never takes the dashboard down: a missing table (migration not run yet) just means "nothing here". */
+const safe = (p, fallback = []) => p.catch(() => fallback);
+
+/** Everything the dashboard queue and "coming up" list need, in one parallel pass (no ledger verification here: it is slow). */
+export async function attentionFacts(userId) {
+  const [counts, b, expenses, policies, divs, social, loans, members, savings] = await Promise.all([
+    pipelineCounts(), balances(),
+    safe(all('expenses')), safe(all('policies')), safe(all('dividends')), safe(all('socialRequests')),
+    all('loans'), all('members'), all('savings')]);
+  const t = today();
+  const week = new Date(t + 'T00:00:00'); week.setDate(week.getDate() + 7);
+  const weekEnd = week.toLocaleDateString('en-CA');
+
+  const pendingExpenses = expenses.filter(x => x.status === 'pending');
+  const unpaidDivs = divs.filter(d => !d.paidAt && d.share > 0);
+  const openSocial = social.filter(r => r.status === 'pending' || r.status === 'approved');
+
+  // Instalments falling due in the next 7 days, and everything already overdue.
+  const dueSoon = [], overdueRows = [];
+  for (const l of loans) {
+    if (l.status !== 'active') continue;
+    for (const r of l.schedule) {
+      const owed = Math.max(0, r.principal - r.paidPrincipal) + Math.max(0, r.interest - r.paidInterest);
+      if (owed <= 0) continue;
+      if (t > r.graceUntil) overdueRows.push({ loanId: l.id, memberId: l.memberId, n: r.n, owed, dueDate: r.dueDate });
+      else if (r.dueDate >= t && r.dueDate <= weekEnd) dueSoon.push({ loanId: l.id, memberId: l.memberId, n: r.n, owed, dueDate: r.dueDate });
+    }
+  }
+  const month = t.slice(0, 7);
+  const paidThisMonth = new Set(savings.filter(r => r.type === 'contribution' && !r.reversedAt && r.date.slice(0, 7) === month).map(r => r.memberId));
+  const activeMembers = members.filter(m => m.status === 'active');
+
+  return {
+    counts, cash: b.get('1000') || 0, digital: b.get('1010') || 0,
+    expenses: { pending: pendingExpenses.length, mine: pendingExpenses.filter(x => x.requestedBy === userId).length,
+                total: pendingExpenses.reduce((s, x) => s + x.amount, 0) },
+    policy: { pending: policies.filter(p => p.status === 'pending').length, mine: policies.filter(p => p.status === 'pending' && p.proposedBy === userId).length },
+    dividends: { count: unpaidDivs.length, total: unpaidDivs.reduce((s, d) => s + d.share, 0) },
+    social: { toVote: openSocial.filter(r => r.status === 'pending').length, toPay: openSocial.filter(r => r.status === 'approved').length,
+              payTotal: openSocial.filter(r => r.status === 'approved').reduce((s, r) => s + r.amount, 0) },
+    dueSoon: { count: dueSoon.length, total: dueSoon.reduce((s, r) => s + r.owed, 0), borrowers: new Set(dueSoon.map(r => r.memberId)).size },
+    overdue: { count: overdueRows.length, total: overdueRows.reduce((s, r) => s + r.owed, 0), borrowers: new Set(overdueRows.map(r => r.memberId)).size },
+    contribDue: { missing: activeMembers.filter(m => !paidThisMonth.has(m.id)).length, of: activeMembers.length },
+  };
+}
+
+/** Ledger verification is a full scan, so it is cached for a few minutes and loaded after the page has painted. */
+let verifyCache = null;
+export async function integrityStatus({ force = false } = {}) {
+  if (!force && verifyCache && Date.now() - verifyCache.at < 5 * 60_000) return verifyCache.value;
+  const value = await verifyAll();
+  verifyCache = { at: Date.now(), value };
+  return value;
 }
 
 export async function cycleNet(cycleId) {

@@ -153,7 +153,7 @@ await go('members'); check('member cannot open Members (redirected)', (await p.e
 
 console.log('\nTreasurer: approve → release → repay');
 await login('tess', 'tess treasurer pw');
-check('treasurer nav', (await navs()) === 'Dashboard|Members|Collections|Loans|Reports', await navs());
+check('treasurer nav', (await navs()) === 'Dashboard|Members|Collections|Social Fund|Loans|Reports', await navs());
 await go('loans?stage=pending'); await p.click('tr.click'); await p.waitForSelector('.drawer'); await p.screenshot({ path: OUT + '05-loan-drawer.png' });
 await p.click('[data-approve]'); await p.click('.modal .btn.primary'); await p.waitForTimeout(900);
 check('loan approved', (await until(`select status from loans where purpose='Tuition'`, r => r.status === 'approved')).status === 'approved');
@@ -180,7 +180,16 @@ await p.click('[data-tab=expenses]').catch(() => {}); await p.fill('#xf [name=am
 check('large expense waits for a second officer', (await until(`select status from expenses where memo='Chairs for hall'`))?.status === 'pending');
 await p.screenshot({ path: OUT + '10b-expenses.png', fullPage: true });
 check('requester sees no Approve button', (await p.$$('[data-xapp]')).length === 0);
-await login('admin', PW); await go('collections'); await p.click('[data-tab=expenses]'); await p.waitForSelector('[data-xapp]'); await p.click('[data-xapp]'); await p.waitForTimeout(900);
+console.log('\nDashboard pipelines');
+await go('dashboard'); await p.waitForSelector('#queueCard li');
+check('dash: requester sees own expense as awaiting', /you recorded awaiting a second officer/.test(await p.textContent('#queueCard')));
+await p.waitForFunction(() => /All checks passed/.test(document.querySelector('#integBadge')?.textContent || ''), null, { timeout: 15000 }).then(() => check('dash: integrity loads after paint', true), () => check('dash: integrity loads after paint', false));
+await p.screenshot({ path: OUT + '10d-dash-treasurer.png', fullPage: true });
+await login('admin', PW); await go('dashboard'); await p.waitForSelector('#queueCard li');
+check('dash: second officer sees expense to approve', /1 expense waiting for your approval/.test(await p.textContent('#queueCard')));
+await p.screenshot({ path: OUT + '10e-dash-admin.png', fullPage: true });
+await p.click('#queueCard a[href="#/collections?tab=expenses"]'); await p.waitForSelector('[data-xapp]', { timeout: 5000 }).then(() => check('dash: queue link opens the Expenses tab', true), () => check('dash: queue link opens the Expenses tab', false));
+await go('collections'); await p.click('[data-tab=expenses]'); await p.waitForSelector('[data-xapp]'); await p.click('[data-xapp]'); await p.waitForTimeout(900);
 check('other officer approves → posted', (await until(`select status from expenses where memo='Chairs for hall'`, r => r.status === 'posted'))?.status === 'posted');
 await p.click('[data-tab=expenses]').catch(() => {}); await p.click('[data-xrev]:last-of-type').catch(() => {});
 await p.waitForSelector('.modal', { timeout: 3000 }).catch(() => {});
@@ -204,7 +213,11 @@ await p.fill('[name=loanInterestRatePct]', '3'); await p.click('#pf button[type=
 await p.click('.modal .btn.primary'); await p.waitForTimeout(900); await p.waitForSelector('[data-app], .tint'); await p.screenshot({ path: OUT + '12-pending.png', fullPage: true });
 check('proposal is pending, not in force', (await q1(`select count(*)::int n from policy_versions where status='pending'`)).n === 1 && (await q1(`select values->>'loan_rate_pct' r from policy_versions where status='approved'`)).r === '2');
 check('proposer has no Approve button', (await p.$$('[data-app]')).length === 0);
-await login('admin2', 'second admin pass'); await go('settings?tab=policy'); await p.click('[data-app]'); await p.waitForTimeout(900);
+await go('dashboard'); await p.waitForSelector('#queueCard li');
+check('dash: proposer sees policy change as awaiting', /policy change you proposed awaiting/.test(await p.textContent('#queueCard')));
+await login('admin2', 'second admin pass'); await go('dashboard'); await p.waitForSelector('#queueCard li');
+check('dash: second admin sees policy change to approve', /1 policy change waiting for your approval/.test(await p.textContent('#queueCard')));
+await go('settings?tab=policy'); await p.click('[data-app]'); await p.waitForTimeout(900);
 check('second admin approves → in force', (await q1(`select count(*)::int n from policy_versions where status='approved'`)).n === 2);
 
 console.log('\nAdmin: close cycle & pay share-out');
@@ -219,7 +232,7 @@ await p.click('#payAll'); await p.waitForSelector('.modal'); await p.click('.mod
 check('all dividends paid', (await q1(`select count(*)::int n from dividends where paid_at is null`)).n === 0);
 
 console.log('\nOversight views');
-await login('aldo', 'aldo auditor pw1'); check('auditor nav', (await navs()) === 'Dashboard|Reports|Audit', await navs());
+await login('aldo', 'aldo auditor pw1'); check('auditor nav', (await navs()) === 'Dashboard|Social Fund|Reports|Audit', await navs());
 await go('audit'); await p.screenshot({ path: OUT + '15-audit.png', fullPage: true });
 check('audit page shows intact chains', /All integrity checks passed/.test(await p.textContent('body')));
 await go('reports'); await p.screenshot({ path: OUT + '16-reports.png' });
