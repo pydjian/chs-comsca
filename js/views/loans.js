@@ -12,7 +12,7 @@ import { get, byIndex, all, uid } from '../db.js';
 import { reverseRepayment } from '../domain.js';
 import {
   getPolicy, activeCycle, listMembers, listLoans, createLoan, approveLoan, rejectLoan, disburseLoan,
-  recordRepayment, loanOutstanding, buildSchedule, loanDue,
+  recordRepayment, loanOutstanding, buildSchedule, loanDue, payoffQuote, payoffLoan,
 } from '../domain.js';
 import { today, balances } from '../ledger.js';
 import { memberSummaries, blankSummary, nextInstalment, loanOverdue, loanTotals } from '../queries.js';
@@ -334,6 +334,40 @@ export async function renderLoans(mount, ctx) {
     L.stage = 'active'; await reload();
   }
 
+  /* ================= Early payoff ================= */
+  async function payoffFlow(id) {
+    const loan = await get('loans', id); const m = memberOf.get(loan.memberId);
+    let q = await payoffQuote(id, today()); let rec = null; const payKey = uid();
+    const ok = await modal({
+      title: 'Pay off loan early', size: 'sm', subtitle: `${esc(m?.name)} · ${esc(m?.memberNo)}`,
+      body: `<div id="quote"></div>
+        <div class="field"><span>Paid by</span>${segmented('method', [{ value: 'cash', label: 'Cash', icon: 'banknote' }, { value: 'digital', label: 'Digital', icon: 'wifi' }], 'cash', 'block')}</div>
+        <div class="form-grid"><label>Date<input name="date" type="date" value="${today()}" min="${esc(loan.disbursedAt || '')}" max="${today()}" required></label>
+          <label>Reference <span class="hint" style="display:inline">(digital)</span><input name="ref" autocomplete="off"></label></div>
+        <p class="hint">Interest is charged for the whole months used, counting a month that has started as a full month (minimum 1, never more than the ${loan.termMonths}-month term). The interest of later months is waived.</p>`,
+      onOpen: api => {
+        const paint = () => api.root.querySelector('#quote').innerHTML = `<div class="receipt"><div class="hint">Amount to collect</div><div class="big">${money(q.total)}</div>
+          <dl class="kv" style="margin-top:.7rem"><dt>Months used</dt><dd>${q.monthsUsed} of ${q.term}</dd><dt>Principal</dt><dd>${money(q.principal)}</dd>
+          <dt>Interest (${q.monthsUsed} month${q.monthsUsed === 1 ? '' : 's'})</dt><dd>${money(q.interest)}</dd>${q.penalty ? `<dt>Late penalty</dt><dd>${money(q.penalty)}</dd>` : ''}
+          <dt class="total">Interest waived</dt><dd class="total">${money(q.waived)}</dd></dl></div>`;
+        paint();
+        api.form.elements.date.addEventListener('change', async e => { try { q = await payoffQuote(id, e.target.value); paint(); } catch (err) { toast(err.message, 'error'); } });
+      },
+      actions: [{ label: 'Cancel', value: false }, { label: 'Collect and close loan', kind: 'gold', onClick: async api => {
+        const f = api.form.elements;
+        if (f.method.value === 'digital' && policy.requireDigitalReference && !f.ref.value.trim()) throw new Error('Digital payments need a reference number.');
+        const recId = await payoffLoan({ loanId: id, method: f.method.value, date: f.date.value, ref: f.ref.value.trim() || null, key: payKey });
+        rec = (await all('repayments')).find(r => r.id === recId);
+      } }],
+    });
+    if (!ok || !rec) return;
+    await modal({ title: 'Loan fully repaid 🎉', size: 'sm',
+      body: `${alertBox('ok', 'The loan is now closed.')}<div class="receipt"><div class="hint">Collected</div><div class="big">${money(rec.amount)}</div>
+        <dl class="kv" style="margin-top:.7rem"><dt>Principal</dt><dd>${money(rec.principalPaid)}</dd><dt>Interest</dt><dd>${money(rec.interestPaid)}</dd>${rec.penaltyPaid ? `<dt>Penalty</dt><dd>${money(rec.penaltyPaid)}</dd>` : ''}<dt>Interest waived</dt><dd>${money(rec.waivedInterest)}</dd></dl></div>`,
+      actions: [{ label: 'Done', kind: 'primary' }] });
+    await reload();
+  }
+
   /* ================= Repay ================= */
   async function repayFlow(id) {
     const loan = await get('loans', id); const m = memberOf.get(loan.memberId);
@@ -347,13 +381,14 @@ export async function renderLoans(mount, ctx) {
         <div>${moneyField({ name: 'amount', label: 'Amount received', value: nx?.owed ?? outstandingNow })}
           <div class="chips" style="margin-top:.5rem">
             ${nx ? `<button type="button" class="chip" data-amt="${nx.owed}">Next instalment ${money(nx.owed)}</button>` : ''}
-            <button type="button" class="chip" data-amt="${payoff}">Pay off ${money(payoff)}</button></div></div>
+            <button type="button" class="chip" data-amt="${payoff}">Pay all scheduled ${money(payoff)}</button></div>
+          <p class="hint" style="margin-top:.5rem">Settling the whole loan early? Use <b>Pay off early</b> to charge interest only for the months used.</p></div>
         <div class="field"><span>Paid by</span>${segmented('method', [{ value: 'cash', label: 'Cash', icon: 'banknote' }, { value: 'digital', label: 'Digital', icon: 'wifi' }], 'cash', 'block')}</div>
         <div class="form-grid"><label>Date<input name="date" type="date" value="${today()}" max="${today()}" required></label>
           <label>Reference <span class="hint" style="display:inline">(digital)</span><input name="ref" autocomplete="off"></label></div>
         <p class="hint">Payments are applied in this order: penalty → interest → principal.</p>`,
       onOpen: api => api.root.querySelectorAll('[data-amt]').forEach(c => c.addEventListener('click', () => { const a = api.form.elements.amount; a.value = centsToInput(Number(c.dataset.amt)); a.focus(); })),
-      actions: [{ label: 'Cancel', value: false }, { label: 'Post payment', kind: 'primary', onClick: async api => {
+      actions: [{ label: 'Cancel', value: false }, { label: 'Pay off early', onClick: async api => { api.close(false); setTimeout(() => payoffFlow(id), 0); } }, { label: 'Post payment', kind: 'primary', onClick: async api => {
         const f = api.form.elements; const amount = parsePesos(f.amount.value);
         if (!amount) throw new Error('Enter the amount received, e.g. 1,250.00.');
         if (f.method.value === 'digital' && policy.requireDigitalReference && !f.ref.value.trim()) throw new Error('Digital payments need a reference number.');

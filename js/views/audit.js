@@ -14,7 +14,7 @@ const LABELS = {
   'member.create': 'Member added', 'member.update': 'Member updated', 'member.status': 'Member status changed',
   'savings.contribution': 'Contribution recorded', 'savings.withdrawal': 'Withdrawal recorded', 'savings.reverse': 'Entry reversed',
   'expense.record': 'Expense recorded', 'expense.request': 'Expense awaiting approval', 'expense.approve': 'Expense approved', 'expense.reject': 'Expense rejected', 'expense.reverse': 'Expense reversed',
-  'loan.repayment_reverse': 'Loan payment reversed',
+  'loan.repayment_reverse': 'Loan payment reversed', 'loan.payoff': 'Loan paid off early',
   'loan.request': 'Loan requested', 'loan.approve': 'Loan approved', 'loan.reject': 'Loan rejected',
   'loan.release': 'Loan released', 'loan.repayment': 'Loan payment',
   'cycle.start': 'Cycle opened', 'cycle.update': 'Cycle edited', 'social.contribution': 'Social Fund contribution', 'social.reverse': 'Social Fund entry reversed', 'social.request': 'Social Fund request', 'social.vote': 'Social Fund vote recorded', 'social.pay': 'Social Fund paid out', 'social.shareout': 'Social Fund shared out', 'cycle.close': 'Cycle closed', 'dividend.pay': 'Dividend paid',

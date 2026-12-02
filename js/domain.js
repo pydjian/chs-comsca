@@ -138,6 +138,15 @@ export async function recordRepayment({ loanId, amount, method = 'cash', date, r
   const id = await rpc('rpc_record_repayment', { p_loan: loanId, p_amount: Math.round(Number(amount)), p_method: method, p_reference: ref || null, p_date: date || today(), p_key: key || uid() });
   invalidate(); resetLedgerCache(); return id;
 }
+/** Early payoff of the whole loan: interest only for the months used (rounded up, minimum 1). Server-computed. */
+export async function payoffQuote(loanId, date) {
+  const q = await rpc('rpc_loan_payoff_quote', { p_loan: loanId, p_date: date || null });
+  return { monthsUsed: q.months_used, term: q.term, principal: Number(q.principal), interest: Number(q.interest), penalty: Number(q.penalty), waived: Number(q.waived), total: Number(q.total) };
+}
+export async function payoffLoan({ loanId, method = 'cash', date, ref, key }) {
+  const id = await rpc('rpc_payoff_loan', { p_loan: loanId, p_method: method, p_reference: ref || null, p_date: date || today(), p_key: key || uid() });
+  invalidate(); resetLedgerCache(); return id;
+}
 /** What is owed on a loan today, including penalties on late instalments (server-computed). */
 export async function loanDue(loanId) {
   const rows = await rpc('rpc_loan_schedule', { p_loan: loanId });
