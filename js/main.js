@@ -1,6 +1,6 @@
 /* Application shell: bootstrap, role-aware router, navigation, connectivity, auto-lock. */
 
-import { installState, promptInstall, onInstallChange, nudgeAllowed, snoozeNudge } from './pwa.js';
+import { installState, manualSteps, promptInstall, onInstallChange, nudgeAllowed, snoozeNudge } from './pwa.js';
 import { enhance } from './fx.js';
 import { esc, toast, h, icon, initials, modal, skeleton } from './ui.js';
 import { restoreSession, session, logout, can, touchSession, ROLES } from './auth.js';
@@ -106,6 +106,7 @@ function buildShell() {
         <header class="topbar">
           <div class="brand-m"><img class="mark" src="icons/logo-128.png" alt="" width="30" height="30">CoMSCA</div>
           <div class="spacer"></div>
+          <button type="button" class="pill install-pill" id="installPill" hidden>${icon('download', 14)}<span class="ip-t">Install app</span></button>
           <span id="conn" class="pill" role="status"></span>
           <span id="cyclePill"></span>
         </header>
@@ -167,7 +168,7 @@ function openMore(rest) {
     title: user.name, subtitle: esc(ROLES[user.role]), size: 'sm',
     body: `<div class="stack-sm">
       ${rest.map(r => `<a class="btn block" style="justify-content:flex-start" href="${r.path}" data-go>${icon(r.icon, 18)}${esc(r.label)}</a>`).join('')}
-      ${['prompt', 'ios'].includes(installState()) ? `<button type="button" class="btn block" data-install style="justify-content:flex-start">${icon('download', 18)}Install app</button>` : ''}
+      ${installState() !== 'installed' ? `<button type="button" class="btn block" data-install style="justify-content:flex-start">${icon('download', 18)}Install app</button>` : ''}
       <button type="button" class="btn block" data-pw style="justify-content:flex-start">${icon('key', 18)}Change password</button>
       <button type="button" class="btn block outline-danger" data-out style="justify-content:flex-start">${icon('logout', 18)}Sign out</button></div>`,
     actions: [{ label: 'Close' }],
@@ -210,13 +211,12 @@ document.addEventListener('keydown', e => {
 
 /* ---------------- Install as app ---------------- */
 
-function iosSteps() {
+function installHelp() {
+  const { title, steps, note } = manualSteps();
   modal({
-    title: 'Install CoMSCA', subtitle: 'Add it to your home screen', size: 'sm',
-    body: `<ol class="ios-steps">
-      <li>Tap the <b>Share</b> button in Safari (the square with an arrow).</li>
-      <li>Scroll and choose <b>Add to Home Screen</b>.</li>
-      <li>Tap <b>Add</b>. CoMSCA opens like an app, full screen.</li></ol>`,
+    title, subtitle: 'Install CoMSCA as an app', size: 'sm',
+    body: `<ol class="ios-steps">${steps.map(t => `<li>${t}</li>`).join('')}</ol>${note ? `<p class="hint">${esc(note)}</p>` : ''}
+      <p class="hint">Installed, CoMSCA opens in its own window with its own icon, and starts faster.</p>`,
     actions: [{ label: 'Got it', primary: true }],
   });
 }
@@ -224,12 +224,14 @@ function iosSteps() {
 async function runInstall() {
   const st = installState();
   if (st === 'prompt') { const r = await promptInstall(); if (r === 'accepted') toast('CoMSCA is being installed.', 'success'); }
-  else if (st === 'ios') iosSteps();
+  else if (st !== 'installed') installHelp();
 }
 
 function initInstallUI() {
   const btn = document.getElementById('installBtn');
-  const paint = st => { if (btn) btn.hidden = !['prompt', 'ios'].includes(st); if (st === 'installed') document.querySelector('.install-banner')?.remove(); };
+  const pill = document.getElementById('installPill');
+  const paint = st => { const show = st !== 'installed'; if (btn) btn.hidden = !show; if (pill) pill.hidden = !show; if (!show) document.querySelector('.install-banner')?.remove(); };
+  pill?.addEventListener('click', runInstall);
   btn?.addEventListener('click', runInstall);
   onInstallChange(paint); paint(installState());
   // One gentle, dismissible nudge a few seconds in (not on every visit).
