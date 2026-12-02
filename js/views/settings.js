@@ -53,7 +53,7 @@ async function policyTab({ pane, user, ctx }) {
     ${pending.length ? `<div class="card stack-sm"><h3>Waiting for approval</h3>${pending.map(v => `
       <div class="card tint"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><b>Version ${v.version}</b> · effective ${esc(fmtDate(v.effectiveFrom))}<br>
         <span class="hint">Proposed by ${esc(names.get(v.proposedBy) || 'an administrator')}${v.note ? ' — ' + esc(v.note) : ''}</span>
-        <ul class="hint" style="margin:.4rem 0 0 1rem">${Object.entries(v.values).filter(([k, val]) => JSON.stringify(val) !== JSON.stringify(lastApproved?.values?.[k])).map(([k, val]) => `<li>${esc(STORED_LABELS[k] || k)}: <b>${esc(Array.isArray(val) ? val.join(', ') : String(val))}</b></li>`).join('')}</ul></div>
+        <ul class="hint" style="margin:.4rem 0 0 1rem">${Object.entries(v.values).filter(([k, val]) => JSON.stringify(val) !== JSON.stringify(lastApproved?.values?.[k])).map(([k, val]) => `<li>${esc(STORED_LABELS[k] || k)}: <b>${esc(MONEY_KEYS.has(k) ? money(val) : Array.isArray(val) ? val.join(', ') : String(val))}</b></li>`).join('')}</ul></div>
         <div class="row">${v.proposedBy === user.id ? '<span class="hint">Your proposal — another administrator must decide</span>' : `<button class="btn" data-rej="${v.id}">Reject</button><button class="btn primary" data-app="${v.id}">Approve</button>`}</div></div></div>`).join('')}</div>` : ''}
     <form id="pf" class="stack" novalidate>
       <div class="card form-section"><h3>Shares &amp; savings <small>what members put in</small></h3><div class="form-grid">
@@ -118,9 +118,10 @@ async function policyTab({ pane, user, ctx }) {
   });
 }
 
-const STORED_LABELS = { org_name: 'Association name', share_value: 'Share value (centavos)', min_contribution: 'Minimum contribution (centavos)', max_contribution: 'Maximum contribution (centavos)',
+const MONEY_KEYS = new Set(['share_value', 'min_contribution', 'max_contribution', 'dual_control_threshold', 'social_fund_amount']);
+const STORED_LABELS = { org_name: 'Association name', share_value: 'Share value', min_contribution: 'Minimum contribution', max_contribution: 'Maximum contribution',
   cycle_months: 'Cycle length (months)', loan_rate_pct: 'Loan interest %/month', loan_interest_method: 'Interest method', loan_multiplier: 'Borrowing limit (× savings)', loan_term_months: 'Default loan term (months)', grace_days: 'Grace period (days)',
-  penalty_rate_pct: 'Late penalty %', payout_pct: 'Share-out % of net income', dual_control_threshold: 'Two-person approval from (centavos)', social_fund_amount: 'Social Fund per meeting (centavos)', digital_methods: 'Digital channels', require_digital_ref: 'Reference required' };
+  penalty_rate_pct: 'Late penalty %', payout_pct: 'Share-out % of net income', dual_control_threshold: 'Two-person approval from', social_fund_amount: 'Social Fund per meeting', digital_methods: 'Digital channels', require_digital_ref: 'Reference required' };
 
 /* policy decision buttons are wired at the end of policyTab via this helper */
 function wirePolicyDecisions(pane, ctx) {
