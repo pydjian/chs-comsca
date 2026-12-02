@@ -78,7 +78,7 @@ export function renderSetup(root, onComplete) {
   function paint() {
     root.innerHTML = `
       <div class="auth-wrap"><form class="card auth-card wide" id="setupForm" novalidate>
-        <div class="auth-brand"><div class="seal">₱</div><h1>Set up CoMSCA</h1><small>Cabalinadan High School · Community Managed Savings &amp; Credit Association</small></div>
+        <div class="auth-brand"><img class="seal" src="icons/logo-128.png" alt="" width="72" height="72"><h1>Set up CoMSCA</h1><small>Cabalinadan High School · Community Managed Savings &amp; Credit Association</small></div>
         ${stepper()}
         <div class="form-section" style="gap:1rem">${panes[state.step]()}</div>
         <p class="err" id="setupErr" role="alert"></p>
@@ -167,7 +167,7 @@ export function renderSetup(root, onComplete) {
 export function renderLogin(root, onSuccess) {
   root.innerHTML = `
     <div class="auth-wrap"><form class="card auth-card" id="loginForm" novalidate>
-      <div class="auth-brand"><div class="seal">₱</div><h1>CoMSCA</h1><small>Cabalinadan High School</small></div>
+      <div class="auth-brand"><img class="seal" src="icons/logo-128.png" alt="" width="72" height="72"><h1>CoMSCA</h1><small>Cabalinadan High School</small></div>
       <label>Username<input name="username" autocomplete="username" required autocapitalize="none" spellcheck="false" autofocus></label>
       ${pwdField('pin', 'Password')}
       <p class="err" id="loginErr" role="alert"></p>

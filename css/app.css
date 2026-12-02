@@ -31,6 +31,9 @@ code{font-family:var(--mono);font-size:.82em;background:var(--surface-2);border:
 .skip:focus{left:.5rem}
 
 /* ---------- Boot / skeleton ---------- */
+.boot-logo{width:96px;height:96px;object-fit:contain;animation:bootpulse 1.8s ease-in-out infinite}
+@keyframes bootpulse{0%,100%{transform:scale(1);opacity:.9}50%{transform:scale(1.05);opacity:1}}
+@media (prefers-reduced-motion:reduce){.boot-logo{animation:none}}
 .boot{display:grid;place-items:center;height:100vh;color:var(--muted);gap:1rem;align-content:center}
 .spinner{width:30px;height:30px;border:3px solid var(--line);border-top-color:var(--brand);border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -44,7 +47,7 @@ code{font-family:var(--mono);font-size:.82em;background:var(--surface-2);border:
 .auth-card{width:min(430px,100%);padding:2rem;display:grid;gap:1.1rem}
 .auth-card.wide{width:min(620px,100%)}
 .auth-brand{text-align:center;display:grid;gap:.2rem;justify-items:center}
-.seal{width:60px;height:60px;border-radius:16px;background:var(--brand);color:var(--gold);display:grid;place-items:center;font-size:1.7rem;font-weight:700;margin-bottom:.5rem;box-shadow:0 8px 20px -10px var(--brand)}
+.seal{width:72px;height:72px;object-fit:contain;margin-bottom:.5rem}
 .auth-brand small{color:var(--muted)}
 .auth-foot{display:flex;gap:.5rem;align-items:center;justify-content:center;color:var(--muted);font-size:.8rem}
 
@@ -63,7 +66,7 @@ code{font-family:var(--mono);font-size:.82em;background:var(--surface-2);border:
 .shell{display:grid;grid-template-columns:var(--sidebar-w) minmax(0,1fr);min-height:100vh}
 .sidebar{background:var(--brand);color:#eaf2ee;display:flex;flex-direction:column;padding:1rem .75rem;position:sticky;top:0;height:100vh;overflow:auto}
 .brand{display:flex;gap:.65rem;align-items:center;padding:.4rem .6rem 1rem;margin-bottom:.5rem;border-bottom:1px solid #ffffff1c}
-.brand .mark{width:38px;height:38px;border-radius:10px;background:var(--gold);color:var(--brand);display:grid;place-items:center;font-weight:800;font-size:1.1rem}
+.brand .mark{width:40px;height:40px;flex:none;object-fit:contain}
 .brand b{display:block;font-size:.95rem;line-height:1.2}
 .brand span{font-size:.74rem;opacity:.75}
 .nav-label{font-size:.68rem;letter-spacing:.09em;text-transform:uppercase;color:#a9c4b8;padding:.9rem .75rem .3rem;font-weight:700}
@@ -80,7 +83,7 @@ code{font-family:var(--mono);font-size:.82em;background:var(--surface-2);border:
 .main-col{display:flex;flex-direction:column;min-width:0}
 .topbar{display:flex;align-items:center;gap:.75rem;padding:0 1.5rem;height:var(--topbar-h);background:rgba(255,255,255,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:30}
 .topbar .brand-m{display:none;align-items:center;gap:.5rem;font-weight:700;color:var(--brand)}
-.topbar .brand-m .mark{width:30px;height:30px;border-radius:8px;background:var(--brand);color:var(--gold);display:grid;place-items:center;font-size:.95rem}
+.topbar .brand-m .mark{width:30px;height:30px;object-fit:contain}
 .topbar .spacer{flex:1}
 .pill{display:inline-flex;align-items:center;gap:.4rem;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:.28rem .7rem;font-size:.78rem;font-weight:600;color:var(--ink-2);text-decoration:none;white-space:nowrap}
 a.pill:hover{background:var(--surface-2)}

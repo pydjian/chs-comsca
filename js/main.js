@@ -89,7 +89,7 @@ function buildShell() {
     <a class="skip" href="#view">Skip to content</a>
     <div class="shell">
       <aside class="sidebar" aria-label="Primary">
-        <div class="brand"><div class="mark">₱</div><div><b>CoMSCA</b><span>Cabalinadan High School</span></div></div>
+        <div class="brand"><img class="mark" src="icons/logo-128.png" alt="" width="40" height="40"><div><b>CoMSCA</b><span>Cabalinadan High School</span></div></div>
         <nav id="nav" aria-label="Main"></nav>
         <div class="me">
           <span class="avatar" aria-hidden="true">${esc(initials(user.name))}</span>
@@ -100,7 +100,7 @@ function buildShell() {
       </aside>
       <div class="main-col">
         <header class="topbar">
-          <div class="brand-m"><span class="mark">₱</span>CoMSCA</div>
+          <div class="brand-m"><img class="mark" src="icons/logo-128.png" alt="" width="30" height="30">CoMSCA</div>
           <div class="spacer"></div>
           <span id="conn" class="pill" role="status"></span>
           <span id="cyclePill"></span>
@@ -240,7 +240,7 @@ async function boot() {
   document.body.style.overflow = '';
 
   if (!isConfigured()) {
-    app.innerHTML = `<div class="auth-wrap"><div class="card auth-card"><div class="auth-brand"><div class="seal">₱</div><h1>CoMSCA</h1></div>
+    app.innerHTML = `<div class="auth-wrap"><div class="card auth-card"><div class="auth-brand"><img class="seal" src="icons/logo-128.png" alt="" width="72" height="72"><h1>CoMSCA</h1></div>
       <h2>Almost ready</h2><p>This site is not connected to its database yet. Open <code>js/config.js</code>, paste your Supabase project URL and anon key, then reload. The README walks through it.</p></div></div>`;
     return;
   }
