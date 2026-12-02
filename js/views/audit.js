@@ -17,7 +17,7 @@ const LABELS = {
   'loan.repayment_reverse': 'Loan payment reversed',
   'loan.request': 'Loan requested', 'loan.approve': 'Loan approved', 'loan.reject': 'Loan rejected',
   'loan.release': 'Loan released', 'loan.repayment': 'Loan payment',
-  'cycle.start': 'Cycle opened', 'cycle.update': 'Cycle edited', 'cycle.close': 'Cycle closed', 'dividend.pay': 'Dividend paid',
+  'cycle.start': 'Cycle opened', 'cycle.update': 'Cycle edited', 'social.contribution': 'Social Fund contribution', 'social.reverse': 'Social Fund entry reversed', 'social.request': 'Social Fund request', 'social.vote': 'Social Fund vote recorded', 'social.pay': 'Social Fund paid out', 'social.shareout': 'Social Fund shared out', 'cycle.close': 'Cycle closed', 'dividend.pay': 'Dividend paid',
   'policy.propose': 'Policy change proposed', 'policy.approve': 'Policy change approved', 'policy.reject': 'Policy change rejected',
 };
 const tone = t => /reject|reverse/.test(t) ? 'danger' : /close|policy|release|approve|status|password/.test(t) ? 'warn' : 'neutral';

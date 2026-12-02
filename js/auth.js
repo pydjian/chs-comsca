@@ -6,9 +6,9 @@ import { resetLedgerCache } from './ledger.js';
 
 export const ROLES = { admin: 'Administrator', treasurer: 'Treasurer', auditor: 'Auditor', member: 'Member' };
 export const CAPS = {
-  admin: ['user.manage', 'policy.manage', 'cycle.manage', 'member.manage', 'tx.post', 'loan.prepare', 'loan.approve', 'report.view', 'audit.view', 'integrity.verify'],
-  treasurer: ['member.manage', 'tx.post', 'loan.prepare', 'loan.approve', 'report.view', 'integrity.verify'],
-  auditor: ['report.view', 'audit.view', 'integrity.verify'],
+  admin: ['user.manage', 'policy.manage', 'cycle.manage', 'member.manage', 'tx.post', 'loan.prepare', 'loan.approve', 'report.view', 'audit.view', 'integrity.verify', 'social.view', 'social.manage', 'social.shareout'],
+  treasurer: ['member.manage', 'tx.post', 'loan.prepare', 'loan.approve', 'report.view', 'integrity.verify', 'social.view', 'social.manage'],
+  auditor: ['report.view', 'audit.view', 'integrity.verify', 'social.view'],
   member: ['self.view', 'loan.request'],
 };
 

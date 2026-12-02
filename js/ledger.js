@@ -8,6 +8,7 @@ export const COA = [
   { code: '1100', name: 'Loans Receivable',      type: 'asset',     normal: 'debit'  },
   { code: '2000', name: 'Member Savings',        type: 'liability', normal: 'credit' },
   { code: '2100', name: 'Dividends Payable',     type: 'liability', normal: 'credit' },
+  { code: '2200', name: 'Social Fund',           type: 'liability', normal: 'credit' },
   { code: '3000', name: 'Retained Earnings',     type: 'equity',    normal: 'credit' },
   { code: '4000', name: 'Interest Income',       type: 'income',    normal: 'credit' },
   { code: '4100', name: 'Membership Fees',       type: 'income',    normal: 'credit' },

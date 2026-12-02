@@ -79,7 +79,7 @@ export async function renderDashboard(mount, ctx) {
     </div>
 
     <section aria-label="Key figures" class="grid g4">
-      ${kpi({ label: 'Funds held', value: money(stats.totalCash), sub: `Cash ${money(stats.cash)} · Digital ${money(stats.digital)}`, ic: 'wallet' })}
+      ${kpi({ label: 'Funds held', value: money(stats.totalCash), sub: `Cash ${money(stats.cash)} · Digital ${money(stats.digital)}${stats.socialFund ? `<br>Social Fund set aside ${money(stats.socialFund)} · Available to lend ${money(Math.max(0, stats.totalCash - stats.socialFund))}` : ''}`, ic: 'wallet' })}
       ${kpi({ label: 'Member savings', value: money(stats.savingsLiability), sub: `${stats.activeMemberCount} active member${stats.activeMemberCount === 1 ? '' : 's'}`, ic: 'users' })}
       ${kpi({ label: 'Loans receivable', value: money(stats.loansOutstanding), sub: `${stats.activeLoanCount} active${stats.overdueLoans ? ` · <b style="color:var(--danger)">${stats.overdueLoans} overdue</b>` : ''}`, tone: stats.overdueLoans ? 'danger' : 'gold', ic: 'landmark' })}
       ${kpi({ label: 'Net income this cycle', value: money(pl.net), sub: `Interest ${money(stats.interestIncome)} · Penalties ${money(stats.penaltyIncome)}`, ic: 'trend', tone: 'info' })}

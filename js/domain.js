@@ -9,12 +9,12 @@ import { session } from './auth.js';
 const POLICY_MAP = {                 // UI name           → stored name
   orgName: 'org_name', shareValue: 'share_value', minContribution: 'min_contribution', maxContribution: 'max_contribution',
   cycleMonths: 'cycle_months', loanInterestRatePct: 'loan_rate_pct', loanInterestMethod: 'loan_interest_method', loanMaxMultiplier: 'loan_multiplier', loanTermMonths: 'loan_term_months',
-  loanGraceDays: 'grace_days', penaltyRatePct: 'penalty_rate_pct', dividendPayoutPct: 'payout_pct',
+  loanGraceDays: 'grace_days', socialFundAmount: 'social_fund_amount', penaltyRatePct: 'penalty_rate_pct', dividendPayoutPct: 'payout_pct',
   dualControlThreshold: 'dual_control_threshold', digitalMethods: 'digital_methods', requireDigitalReference: 'require_digital_ref',
 };
 export const DEFAULT_POLICY = {
   orgName: 'Cabalinadan High School CoMSCA', currency: 'PHP', shareValue: 10000, minContribution: 5000, maxContribution: 5_000_000,
-  cycleMonths: 12, loanInterestRatePct: 2, loanInterestMethod: 'flat', loanMaxMultiplier: 3, loanTermMonths: 12, loanGraceDays: 15, penaltyRatePct: 1,
+  cycleMonths: 12, loanInterestRatePct: 2, loanInterestMethod: 'flat', socialFundAmount: 5000, loanMaxMultiplier: 3, loanTermMonths: 12, loanGraceDays: 15, penaltyRatePct: 1,
   dividendPayoutPct: 70, dualControlThreshold: 500_000, digitalMethods: ['GCash', 'Maya', 'Bank Transfer'], requireDigitalReference: true,
 };
 export const toStoredPolicy = patch => Object.fromEntries(Object.entries(patch).filter(([k]) => POLICY_MAP[k]).map(([k, v]) => [POLICY_MAP[k], v]));
@@ -163,6 +163,30 @@ export async function memberStatement(memberId) {
 }
 
 /* ---------------- Dividends ---------------- */
+/* ---------------- Social Fund ---------------- */
+export async function listSocialContributions({ cycleId = null, memberId = null } = {}) {
+  let rows = (await all('socialContributions')).filter(r => !r.reversedAt);
+  if (cycleId) rows = rows.filter(r => r.cycleId === cycleId);
+  if (memberId) rows = rows.filter(r => r.memberId === memberId);
+  return rows.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+}
+export const listSocialRequests = async () => (await all('socialRequests')).sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
+export const listSocialShares = async () => all('socialShares');
+const refreshSocial = () => { invalidate(); resetLedgerCache(); };
+export async function recordSocialContribution(input) {
+  const id = await rpc('rpc_record_social_contribution', { p_member: input.memberId, p_amount: Math.round(Number(input.amount)), p_method: input.method, p_channel: channelOf(input),
+    p_reference: input.ref || null, p_date: input.date || today(), p_note: input.note || null, p_key: keyOf(input) });
+  refreshSocial(); return id;
+}
+export async function reverseSocialContribution(id, reason) { await rpc('rpc_reverse_social_contribution', { p_id: id, p_reason: reason }); refreshSocial(); }
+export async function createSocialRequest({ kind, purpose, beneficiary, amount, key }) {
+  const id = await rpc('rpc_create_social_request', { p_kind: kind, p_purpose: purpose, p_beneficiary: beneficiary || null, p_amount: Math.round(Number(amount)), p_key: key || uid() });
+  refreshSocial(); return id;
+}
+export async function recordSocialVote(id, { yes, no, note }) { const r = await rpc('rpc_record_social_vote', { p_id: id, p_yes: yes, p_no: no, p_note: note }); refreshSocial(); return r; }
+export async function paySocialRequest(id, { method, reference }) { await rpc('rpc_pay_social_request', { p_id: id, p_method: method, p_reference: reference || null }); refreshSocial(); }
+export async function socialShareOut(cycleId, method) { const r = await rpc('rpc_social_shareout', { p_cycle: cycleId, p_method: method }); refreshSocial(); return r; }
+
 export async function payDividend(id, { method = 'cash' } = {}) { await rpc('rpc_pay_dividend', { p_id: id, p_method: method }); invalidate(); resetLedgerCache(); }
 
 /* ---------------- Dashboard ---------------- */
@@ -175,7 +199,7 @@ export async function dashboardStats() {
     cycle, progress: cycle ? Math.max(0, Math.min(100, Math.round(((now - start) / (end - start)) * 100))) : 0,
     cash: b.get('1000') || 0, digital: b.get('1010') || 0, totalCash: (b.get('1000') || 0) + (b.get('1010') || 0),
     savingsLiability: b.get('2000') || 0, loansOutstanding: active.reduce((s, l) => s + loanOutstanding(l), 0),
-    interestIncome: b.get('4000') || 0, penaltyIncome: b.get('4200') || 0, retainedEarnings: b.get('3000') || 0, dividendsPayable: b.get('2100') || 0,
+    interestIncome: b.get('4000') || 0, penaltyIncome: b.get('4200') || 0, retainedEarnings: b.get('3000') || 0, dividendsPayable: b.get('2100') || 0, socialFund: b.get('2200') || 0,
     activeMemberCount: members.length, activeLoanCount: active.length, pendingLoans: loans.filter(l => l.status === 'pending').length,
     overdueLoans: active.filter(l => l.schedule.some(r => r.paidPrincipal < r.principal && t > r.graceUntil)).length,
   };

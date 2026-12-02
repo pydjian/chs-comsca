@@ -7,11 +7,11 @@ import {
 import { session, can, createUser, listUsers, resetPassword, setUserStatus, ROLES, CAPS } from '../auth.js';
 import { all } from '../db.js';
 import {
-  getPolicy, proposePolicy, decidePolicy, listPolicyVersions, listCycles, activeCycle, createCycle, updateCycle, addMonths, closeCycle, listMembers, payDividend,
+  getPolicy, proposePolicy, decidePolicy, listPolicyVersions, listCycles, activeCycle, createCycle, updateCycle, addMonths, closeCycle, listMembers, payDividend, socialShareOut,
 } from '../domain.js';
 import { incomeStatement, balances, verifyAll, today } from '../ledger.js';
 
-const STORES = ['members', 'cycles', 'journal', 'savings', 'loans', 'repayments', 'dividends', 'audit', 'policies'];
+const STORES = ['members', 'cycles', 'journal', 'savings', 'loans', 'repayments', 'dividends', 'socialContributions', 'socialRequests', 'socialShares', 'audit', 'policies'];
 const ST = { tab: null, shareCycle: null };
 
 export async function renderSettings(mount, ctx) {
@@ -75,6 +75,7 @@ async function policyTab({ pane, user, ctx }) {
         ${pct('Share of net income paid to members', p.dividendPayoutPct, { name: 'dividendPayoutPct', hint: 'The rest stays in retained earnings.' })}</div></div>
       <div class="card form-section"><h3>Controls &amp; payments</h3><div class="form-grid">
         ${moneyField({ name: 'dualControlThreshold', label: 'Two-person approval from', value: p.dualControlThreshold, hint: 'Loans at or above this amount need a second officer.' })}
+        ${moneyField({ name: 'socialFundAmount', label: 'Social Fund per meeting', value: p.socialFundAmount, hint: 'Asked of every member at each meeting. Kept apart from savings and never lent out. Enter 0 to switch it off.' })}
         <label>Digital channels<input name="digitalMethods" value="${esc(p.digitalMethods.join(', '))}"><span class="hint">Comma-separated, e.g. GCash, Maya, Bank Transfer</span></label>
         <label class="check full"><input type="checkbox" name="requireDigitalReference" ${p.requireDigitalReference ? 'checked' : ''}> Require a reference number for digital payments</label></div></div>
       <div class="row" style="justify-content:flex-end"><button class="btn" type="reset">Discard changes</button><button class="btn primary lg" type="submit">Review &amp; propose</button></div>
@@ -83,7 +84,7 @@ async function policyTab({ pane, user, ctx }) {
 
   const LAB = { shareValue: ['Share value', 'c'], minContribution: ['Minimum contribution', 'c'], maxContribution: ['Maximum contribution', 'c'], cycleMonths: ['Cycle length (months)'],
     loanInterestRatePct: ['Loan interest %/mo'], loanInterestMethod: ['Interest method'], loanMaxMultiplier: ['Borrowing limit ×'], loanTermMonths: ['Default term (months)'], loanGraceDays: ['Grace days'],
-    penaltyRatePct: ['Late penalty %/mo'], dividendPayoutPct: ['Share-out %'], dualControlThreshold: ['Two-person approval from', 'c'],
+    penaltyRatePct: ['Late penalty %/mo'], dividendPayoutPct: ['Share-out %'], dualControlThreshold: ['Two-person approval from', 'c'], socialFundAmount: ['Social Fund per meeting', 'c'],
     digitalMethods: ['Digital channels'], requireDigitalReference: ['Reference required'] };
   const fmt = (k, v) => k === 'loanInterestMethod' ? (v === 'declining' ? 'Declining balance' : 'Flat') : LAB[k][1] === 'c' ? money(v) : Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v);
 
@@ -93,12 +94,12 @@ async function policyTab({ pane, user, ctx }) {
     e.preventDefault(); err.textContent = '';
     const f = form.elements; const cents = n => parsePesos(f[n].value);
     const next = {
-      shareValue: cents('shareValue'), minContribution: cents('minContribution'), maxContribution: cents('maxContribution'), dualControlThreshold: cents('dualControlThreshold'),
+      shareValue: cents('shareValue'), minContribution: cents('minContribution'), maxContribution: cents('maxContribution'), dualControlThreshold: cents('dualControlThreshold'), socialFundAmount: cents('socialFundAmount'),
       cycleMonths: +f.cycleMonths.value, loanInterestRatePct: +f.loanInterestRatePct.value, loanInterestMethod: f.loanInterestMethod.value, loanMaxMultiplier: +f.loanMaxMultiplier.value,
       loanTermMonths: +f.loanTermMonths.value, loanGraceDays: +f.loanGraceDays.value, penaltyRatePct: +f.penaltyRatePct.value, dividendPayoutPct: +f.dividendPayoutPct.value,
       digitalMethods: f.digitalMethods.value.split(',').map(s => s.trim()).filter(Boolean), requireDigitalReference: f.requireDigitalReference.checked,
     };
-    if (['shareValue', 'minContribution', 'maxContribution', 'dualControlThreshold'].some(k => next[k] == null)) { err.textContent = 'Enter valid peso amounts.'; return; }
+    if (['shareValue', 'minContribution', 'maxContribution', 'dualControlThreshold', 'socialFundAmount'].some(k => next[k] == null)) { err.textContent = 'Enter valid peso amounts.'; return; }
     if (next.dividendPayoutPct > 100) { err.textContent = 'Share-out cannot exceed 100% of net income.'; return; }
     if (!next.digitalMethods.length) { err.textContent = 'Add at least one digital channel.'; return; }
     const changes = Object.keys(next).filter(k => JSON.stringify(next[k]) !== JSON.stringify(p[k]));
@@ -119,7 +120,7 @@ async function policyTab({ pane, user, ctx }) {
 
 const STORED_LABELS = { org_name: 'Association name', share_value: 'Share value (centavos)', min_contribution: 'Minimum contribution (centavos)', max_contribution: 'Maximum contribution (centavos)',
   cycle_months: 'Cycle length (months)', loan_rate_pct: 'Loan interest %/month', loan_interest_method: 'Interest method', loan_multiplier: 'Borrowing limit (× savings)', loan_term_months: 'Default loan term (months)', grace_days: 'Grace period (days)',
-  penalty_rate_pct: 'Late penalty %', payout_pct: 'Share-out % of net income', dual_control_threshold: 'Two-person approval from (centavos)', digital_methods: 'Digital channels', require_digital_ref: 'Reference required' };
+  penalty_rate_pct: 'Late penalty %', payout_pct: 'Share-out % of net income', dual_control_threshold: 'Two-person approval from (centavos)', social_fund_amount: 'Social Fund per meeting (centavos)', digital_methods: 'Digital channels', require_digital_ref: 'Reference required' };
 
 /* policy decision buttons are wired at the end of policyTab via this helper */
 function wirePolicyDecisions(pane, ctx) {
@@ -226,6 +227,7 @@ async function cyclesTab({ pane, user, ctx }) {
   async function closeWizard(c) {
     const [pl, loans, integrity] = await Promise.all([incomeStatement(c.id), all('loans'), verifyAll()]);
     const net = pl.totalIncome - pl.totalExpense;
+    const socialFund = (await balances()).get('2200') || 0;
     const pool = Math.max(0, Math.floor(net * (policy.dividendPayoutPct / 100)));
     const open = loans.filter(l => ['pending', 'approved', 'active'].includes(l.status)).length;
     const early = daysBetween(today(), c.endDate);
@@ -235,6 +237,7 @@ async function cyclesTab({ pane, user, ctx }) {
       { ok: open === 0, t: open ? `${open} loan${open > 1 ? 's' : ''} still open (pending, unreleased or being repaid)` : 'Every loan is settled or rejected', s: open ? 'Approve/reject, release and fully repay every loan first.' : '', block: open > 0 },
     ];
     const blocked = checks.some(x => x.block);
+    const closed = { social: null };
     const ok = await modal({
       title: `Close ${c.name}`, size: 'xl', subtitle: 'Review everything below. Nothing is posted until you confirm.',
       body: `
@@ -242,6 +245,10 @@ async function cyclesTab({ pane, user, ctx }) {
         <div class="grid g4">${kpi({ label: 'Income', value: money(pl.totalIncome), size: 'sm' })}${kpi({ label: 'Expenses', value: money(pl.totalExpense), size: 'sm' })}
           ${kpi({ label: 'Net income', value: money(net), size: 'sm', tone: 'gold' })}${kpi({ label: `Share-out pool (${policy.dividendPayoutPct}%)`, value: money(pool), size: 'sm', tone: 'info' })}</div>
         ${net <= 0 ? alertBox('warn', 'The cycle made no profit, so no dividends will be paid.') : alertBox('info', `Each member's share of the ${money(pool)} pool follows their <b>average daily savings balance</b> over the cycle. The shares are worked out by the database and always add up to the exact centavo; you can review them right after closing.`)}
+        ${socialFund > 0 ? `<div class="card form-section"><h3>Social Fund · ${money(socialFund)}</h3>
+          <p class="hint">Left alone, the fund carries over into the next cycle. You can instead share it out now, in proportion to what each member paid into it this cycle. It can only be shared out before the next cycle is opened.</p>
+          <label class="check"><input type="checkbox" name="shareSocial"> Also share out the Social Fund</label>
+          <div class="field"><span>Paid as</span><div class="seg block" role="radiogroup"><label><input type="radio" name="socialMethod" value="cash" checked><span>Cash</span></label><label><input type="radio" name="socialMethod" value="digital"><span>Digital</span></label></div></div></div>` : ''}
         <label class="check"><input type="checkbox" name="ack"> I understand closing is permanent.</label>
         <label><span>Type <b>CLOSE</b> to confirm</span><input name="word" autocomplete="off" placeholder="CLOSE"></label>`,
       actions: [{ label: 'Cancel', value: false }, { label: 'Close cycle', kind: 'danger', onClick: async api => {
@@ -249,9 +256,18 @@ async function cyclesTab({ pane, user, ctx }) {
         if (!api.form.elements.ack.checked) throw new Error('Tick the box to confirm you understand.');
         if (api.form.elements.word.value.trim() !== 'CLOSE') throw new Error('Type CLOSE exactly to confirm.');
         await closeCycle(c.id);
+        // The cycle is closed now. If sharing out the Social Fund fails, say so afterwards instead of undoing the close.
+        if (api.form.elements.shareSocial?.checked) {
+          try { await socialShareOut(c.id, api.form.elements.socialMethod.value); closed.social = 'done'; } catch (e) { closed.social = e.message; }
+        }
       } }],
     });
-    if (ok) { toast(`${c.name} closed. Dividends are ready to pay.`, 'success'); ST.shareCycle = c.id; await ctx.refreshShell(); ctx.reload(); }
+    if (ok) {
+      toast(`${c.name} closed. Dividends are ready to pay.`, 'success');
+      if (closed.social === 'done') toast('Social Fund shared out.', 'success');
+      else if (closed.social) toast(`The Social Fund was not shared out: ${closed.social} You can do it from the Social Fund page.`, 'warn');
+      ST.shareCycle = c.id; await ctx.refreshShell(); ctx.reload();
+    }
   }
 }
 

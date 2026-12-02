@@ -7,7 +7,7 @@ import {
   confirmDialog, memberPicker, badgeForStatus, emptyState, paginate, pagerHtml, bindPager, debounce, fmtDate,
   alertBox, toCSV, download, pesosPlain, kpi,
 } from '../ui.js';
-import { getPolicy, activeCycle, listMembers, listSavings, recordContribution, recordWithdrawal } from '../domain.js';
+import { getPolicy, activeCycle, listMembers, listSavings, recordContribution, recordWithdrawal, listSocialContributions, recordSocialContribution } from '../domain.js';
 import { today } from '../ledger.js';
 import { uid } from '../db.js';
 import { can } from '../auth.js';
@@ -17,7 +17,7 @@ import { memberSummaries, blankSummary } from '../queries.js';
 const DRAFT_KEY = 'comsca.sheet.draft.v1';
 const state = {
   tab: 'sheet',
-  sheet: { date: today(), amounts: new Map(), q: '', loaded: false },
+  sheet: { date: today(), amounts: new Map(), social: new Map(), q: '', loaded: false },
   hist: { q: '', type: 'all', method: 'all', from: '', to: '', page: 1 },
 };
 
@@ -26,13 +26,14 @@ function loadDraft() {
   state.sheet.loaded = true;
   try {
     const d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null');
-    if (d?.amounts) { state.sheet.date = d.date || today(); state.sheet.amounts = new Map(Object.entries(d.amounts)); }
+    if (d?.amounts) { state.sheet.date = d.date || today(); state.sheet.amounts = new Map(Object.entries(d.amounts)); state.sheet.social = new Map(Object.entries(d.social || {})); }
   } catch { /* storage unavailable — sheet simply starts empty */ }
 }
 function saveDraft() {
   try {
     const obj = Object.fromEntries([...state.sheet.amounts].filter(([, v]) => v));
-    if (Object.keys(obj).length) sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ date: state.sheet.date, amounts: obj }));
+    const soc = Object.fromEntries(state.sheet.social);
+    if (Object.keys(obj).length || Object.keys(soc).length) sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ date: state.sheet.date, amounts: obj, social: soc }));
     else sessionStorage.removeItem(DRAFT_KEY);
   } catch { /* ignore */ }
 }
@@ -44,6 +45,7 @@ export async function renderCollections(mount, ctx) {
     getPolicy(), activeCycle(), listMembers({ status: 'active' }), listMembers(), memberSummaries(),
   ]);
   const savings = await listSavings({ cycleId: cycle?.id });
+  const social = await listSocialContributions({ cycleId: cycle?.id });
   const expenses = await listExpenses();
   const sum = id => sums.get(id) || blankSummary();
   const memberOf = new Map(allMembers.map(m => [m.id, m]));
@@ -66,7 +68,7 @@ export async function renderCollections(mount, ctx) {
   bindTabs(mount, id => { state.tab = id; renderCollections(mount, ctx); });
   const pane = mount.querySelector('#pane');
 
-  const ctxx = { user, policy, cycle, members, memberOf, sum, savings, expenses, ctx, mount };
+  const ctxx = { user, policy, cycle, members, memberOf, sum, savings, social, expenses, ctx, mount };
   if (state.tab === 'sheet' && cycle) paintSheet(pane, ctxx);
   else if (state.tab === 'entry' && cycle) paintEntry(pane, ctxx);
   else if (state.tab === 'expenses') paintExpenses(pane, ctxx);
@@ -77,7 +79,7 @@ export async function renderCollections(mount, ctx) {
    Meeting sheet
    ==================================================================== */
 
-function paintSheet(pane, { user, policy, cycle, members, sum, savings, ctx, mount }) {
+function paintSheet(pane, { user, policy, cycle, members, sum, savings, social, ctx, mount }) {
   const S = state.sheet;
   const recordedOn = () => {
     const set = new Set();
@@ -85,6 +87,9 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, ctx, mou
     return set;
   };
   let already = recordedOn();
+  const socialOn = () => new Set(social.filter(r => r.date === S.date).map(r => r.memberId));
+  let socAlready = socialOn();
+  const socDefault = policy.socialFundAmount > 0 ? centsToInput(policy.socialFundAmount) : '';   // pre-filled for everyone; clear it for absentees
   const unit = [...new Set([policy.minContribution, policy.shareValue])].filter(v => v >= policy.minContribution && v <= policy.maxContribution);
 
   pane.innerHTML = `
@@ -93,15 +98,18 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, ctx, mou
         <label style="min-width:170px">Meeting date<input type="date" id="sDate" value="${esc(S.date)}" max="${today()}"></label>
         <div class="field"><span>Fill all blank rows with</span><div class="chips" id="fillChips">
           ${unit.map(v => `<button type="button" class="chip" data-fill="${v}">${money(v)}</button>`).join('')}
-          <button type="button" class="chip" data-clear>Clear all</button></div></div>
+          <button type="button" class="chip" data-clear>Clear all</button>
+          ${socDefault ? `<button type="button" class="chip" data-soc-none>No Social Fund today</button><button type="button" class="chip" data-soc-all>Social Fund ${money(policy.socialFundAmount)} for all</button>` : ''}</div></div>
         <div class="search" style="margin-left:auto">${icon('search', 16)}<input type="search" id="sQ" placeholder="Find a member…" value="${esc(S.q)}" aria-label="Find a member"></div>
       </div>
-      <p class="hint" style="margin-top:.7rem">${icon('banknote', 14)} Cash only. For GCash, Maya or bank payments use <b>Single entry</b>, which captures the reference number. Leave a row blank if the member did not pay.</p>
+      <p class="hint" style="margin-top:.7rem">${icon('banknote', 14)} Cash only. For GCash, Maya or bank payments use <b>Single entry</b>, which captures the reference number. Leave a row blank if the member did not pay.${socDefault ? ` The Social Fund column starts at ${money(policy.socialFundAmount)} for everyone; clear it for members who were absent.` : ''}</p>
     </div>
     <div class="card flush"><div id="sheetRows"></div></div>
     <div class="sheet-bar" id="bar" role="region" aria-label="Collection total">
       <div><small>Members paying</small><b id="barCount">0</b></div>
-      <div><small>Total to post</small><b id="barTotal">₱0.00</b></div>
+      <div><small>Savings</small><b id="barSav">₱0.00</b></div>
+      <div><small>Social Fund</small><b id="barSoc">₱0.00</b></div>
+      <div><small>Total cash</small><b id="barTotal">₱0.00</b></div>
       <span class="spacer"></span>
       <button class="btn" id="barClear" style="background:#ffffff1f;border-color:#ffffff40;color:#fff">Clear</button>
       <button class="btn gold lg" id="barPost" disabled>Review &amp; post</button>
@@ -119,23 +127,30 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, ctx, mou
       else if (cents < policy.minContribution) error = `Minimum is ${money(policy.minContribution)}`;
       else if (cents > policy.maxContribution) error = `Maximum is ${money(policy.maxContribution)}`;
     }
-    return { raw, dup, cents, error };
+    const socRaw = S.social.has(m.id) ? S.social.get(m.id) : socDefault;
+    const socDup = socAlready.has(m.id);
+    const socCents = socRaw ? parsePesos(socRaw) : null;
+    const socError = socRaw && !socDup && (socCents == null || socCents <= 0) ? 'Not a valid amount' : '';
+    return { raw, dup, cents, error, socRaw, socDup, socCents, socError };
   }
 
   function paintRows() {
     const q = S.q.trim().toLowerCase();
     const list = members.filter(m => !q || m.name.toLowerCase().includes(q) || m.memberNo.toLowerCase().includes(q));
     rowsEl.innerHTML = list.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable">
-      <thead><tr><th>Member</th><th class="num hide-m">Savings now</th><th class="hide-m">Last paid</th><th class="num">Amount (₱)</th></tr></thead>
+      <thead><tr><th>Member</th><th class="num hide-m">Savings now</th><th class="hide-m">Last paid</th><th class="num">Savings (₱)</th><th class="num">Social Fund (₱)</th></tr></thead>
       <tbody>${list.map(m => {
         const r = rowState(m); const s = sum(m.id);
-        return `<tr data-id="${m.id}" class="${r.dup ? 'skipped' : ''}">
+        return `<tr data-id="${m.id}" class="${r.dup && r.socDup ? 'skipped' : ''}">
           <td class="lead" data-label="Member"><div class="cell-main">${esc(m.name)}</div><div class="cell-sub">${esc(m.memberNo)}</div></td>
           <td class="num hide-m">${money(s.balance)}</td>
           <td class="hide-m">${s.lastDate ? fmtDate(s.lastDate) : '—'}</td>
           <td class="num nolabel" data-label="Amount">${r.dup ? `<span class="badge ok">${icon('check', 12)}Already recorded for this date</span>`
             : `<span class="affix" style="display:inline-block;width:150px"><span>₱</span><input class="amt-in" data-money inputmode="decimal" aria-label="Amount for ${esc(m.name)}" value="${esc(r.raw)}" placeholder="0.00" ${r.error ? 'aria-invalid="true"' : ''}></span>
-            <div class="err" style="min-height:0;font-size:.74rem" data-err>${esc(r.error)}</div>`}</td></tr>`;
+            <div class="err" style="min-height:0;font-size:.74rem" data-err>${esc(r.error)}</div>`}</td>
+          <td class="num nolabel" data-label="Social Fund">${r.socDup ? `<span class="badge ok">${icon('check', 12)}Recorded</span>`
+            : `<span class="affix" style="display:inline-block;width:130px"><span>₱</span><input class="soc-in" data-money inputmode="decimal" aria-label="Social Fund for ${esc(m.name)}" value="${esc(r.socRaw)}" placeholder="0.00" ${r.socError ? 'aria-invalid="true"' : ''}></span>
+            <div class="err" style="min-height:0;font-size:.74rem">${esc(r.socError)}</div>`}</td></tr>`;
       }).join('')}</tbody></table></div>` : emptyState('No member matches your search.', { ic: 'search' });
     rowsEl.querySelectorAll('input.amt-in').forEach(inp => {
       const id = inp.closest('tr').dataset.id;
@@ -152,22 +167,33 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, ctx, mou
         inp.blur(); setTimeout(() => rowsEl.querySelectorAll('input.amt-in')[i + 1]?.focus(), 0);
       });
     });
+    rowsEl.querySelectorAll('input.soc-in').forEach(inp => {
+      const id = inp.closest('tr').dataset.id;
+      inp.addEventListener('input', () => { S.social.set(id, inp.value.trim()); saveDraft(); paintTotals(); });
+      inp.addEventListener('change', () => {
+        const c = parsePesos(inp.value);
+        if (c != null) { S.social.set(id, centsToInput(c)); inp.value = centsToInput(c); } else if (!inp.value.trim()) S.social.set(id, '');
+        paintRows(); paintTotals();
+      });
+    });
   }
 
   function totals() {
-    let n = 0, total = 0, bad = 0;
+    let n = 0, bad = 0, sav = 0, soc = 0;
     for (const m of members) {
-      const r = rowState(m);
-      if (!r.raw || r.dup) continue;
-      if (r.error) { bad++; continue; }
-      n++; total += r.cents;
+      const r = rowState(m); let any = false, badRow = false;
+      if (r.raw && !r.dup) { if (r.error) badRow = true; else { sav += r.cents; any = true; } }
+      if (r.socRaw && !r.socDup) { if (r.socError) badRow = true; else { soc += r.socCents; any = true; } }
+      if (badRow) bad++; else if (any) n++;
     }
-    return { n, total, bad };
+    return { n, total: sav + soc, bad, sav, soc };
   }
   function paintTotals() {
     const t = totals();
     pane.querySelector('#barCount').textContent = t.n;
     pane.querySelector('#barTotal').textContent = money(t.total);
+    pane.querySelector('#barSav').textContent = money(t.sav);
+    pane.querySelector('#barSoc').textContent = money(t.soc);
     const btn = pane.querySelector('#barPost');
     btn.disabled = t.n === 0 || t.bad > 0;
     btn.innerHTML = t.bad ? `Fix ${t.bad} row${t.bad > 1 ? 's' : ''} first` : 'Review &amp; post';
@@ -176,7 +202,7 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, ctx, mou
 
   pane.querySelector('#sDate').addEventListener('change', e => {
     if (!e.target.value) return;
-    S.date = e.target.value; already = recordedOn(); saveDraft(); paintRows(); paintTotals();
+    S.date = e.target.value; already = recordedOn(); socAlready = socialOn(); saveDraft(); paintRows(); paintTotals();
   });
   pane.querySelector('#sQ').addEventListener('input', debounce(e => { S.q = e.target.value; paintRows(); }));
   pane.querySelectorAll('[data-fill]').forEach(b => b.addEventListener('click', () => {
@@ -184,22 +210,27 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, ctx, mou
     saveDraft(); paintRows(); paintTotals();
   }));
   const clearAll = async () => {
-    if (!S.amounts.size) return;
+    if (!S.amounts.size && !S.social.size) return;
     if (!await confirmDialog('Clear every amount you have typed on this sheet? Nothing has been posted yet.', { confirmLabel: 'Clear sheet', danger: true })) return;
-    S.amounts.clear(); saveDraft(); paintRows(); paintTotals();
+    S.amounts.clear(); S.social.clear(); saveDraft(); paintRows(); paintTotals();
   };
+  pane.querySelector('[data-soc-none]')?.addEventListener('click', () => { for (const m of members) S.social.set(m.id, ''); saveDraft(); paintRows(); paintTotals(); });
+  pane.querySelector('[data-soc-all]')?.addEventListener('click', () => { S.social.clear(); saveDraft(); paintRows(); paintTotals(); });
   pane.querySelector('[data-clear]').addEventListener('click', clearAll);
   pane.querySelector('#barClear').addEventListener('click', clearAll);
 
   pane.querySelector('#barPost').addEventListener('click', async () => {
-    const queue = members.map(m => ({ m, r: rowState(m) })).filter(x => x.r.raw && !x.r.dup && !x.r.error);
-    const total = queue.reduce((s, x) => s + x.r.cents, 0);
+    const hasSav = x => x.r.raw && !x.r.dup && !x.r.error, hasSoc = x => x.r.socRaw && !x.r.socDup && !x.r.socError;
+    const queue = members.map(m => ({ m, r: rowState(m) })).filter(x => hasSav(x) || hasSoc(x));
+    const savTotal = queue.reduce((s, x) => s + (hasSav(x) ? x.r.cents : 0), 0), socTotal = queue.reduce((s, x) => s + (hasSoc(x) ? x.r.socCents : 0), 0);
+    const total = savTotal + socTotal;
     const ok = await modal({
       title: 'Post this collection?', size: 'sm',
-      subtitle: `${queue.length} contribution${queue.length > 1 ? 's' : ''} dated ${fmtDate(S.date)}`,
-      body: `<div class="receipt"><div class="hint">Cash to be in the box</div><div class="big">${money(total)}</div></div>
+      subtitle: `${queue.length} member${queue.length > 1 ? 's' : ''} · dated ${fmtDate(S.date)}`,
+      body: `<div class="receipt"><div class="hint">Cash to be in the box</div><div class="big">${money(total)}</div>
+          <div class="hint">Savings ${money(savTotal)} · Social Fund ${money(socTotal)} (kept separate, not lendable)</div></div>
         ${alertBox('warn', 'Posted transactions can’t be deleted. Count the cash first; if a mistake is found later it has to be corrected with a reversing entry.')}`,
-      actions: [{ label: 'Go back', value: false }, { label: `Post ${queue.length} contribution${queue.length > 1 ? 's' : ''}`, kind: 'primary', value: true }],
+      actions: [{ label: 'Go back', value: false }, { label: `Post for ${queue.length} member${queue.length > 1 ? 's' : ''}`, kind: 'primary', value: true }],
     });
     if (!ok) return;
     await postBatch(queue);
@@ -211,10 +242,16 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, ctx, mou
     const runId = uid();            // each member's row gets a stable key, so a retry after a dropped connection can never double-post
     for (const [i, { m, r }] of queue.entries()) {
       btn.innerHTML = `<span class="spinner"></span>Posting ${i + 1} of ${queue.length}…`;
-      try {
-        await recordContribution({ memberId: m.id, amount: r.cents, method: 'cash', date: S.date, note: 'Meeting collection', key: `${runId}:${m.id}` });
-        results.ok.push({ m, cents: r.cents }); S.amounts.delete(m.id);
-      } catch (e) { results.fail.push({ m, cents: r.cents, msg: e.message }); }
+      let sav = 0, soc = 0;
+      if (r.raw && !r.dup && !r.error) {
+        try { await recordContribution({ memberId: m.id, amount: r.cents, method: 'cash', date: S.date, note: 'Meeting collection', key: `${runId}:${m.id}` }); sav = r.cents; S.amounts.delete(m.id); }
+        catch (e) { results.fail.push({ m, cents: r.cents, msg: 'Savings: ' + e.message }); }
+      }
+      if (r.socRaw && !r.socDup && !r.socError) {
+        try { await recordSocialContribution({ memberId: m.id, amount: r.socCents, method: 'cash', date: S.date, note: 'Meeting collection', key: `${runId}:s:${m.id}` }); soc = r.socCents; S.social.delete(m.id); }
+        catch (e) { results.fail.push({ m, cents: r.socCents, msg: 'Social Fund: ' + e.message }); }
+      }
+      if (sav || soc) results.ok.push({ m, cents: sav + soc });
     }
     saveDraft();
     const posted = results.ok.reduce((s, x) => s + x.cents, 0);

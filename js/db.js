@@ -18,6 +18,9 @@ const mappers = {
   expenses: r => ({ id: r.id, amount: n(r.amount), method: r.method, memo: r.memo, date: r.exp_date, cycleId: r.cycle_id, status: r.status, requestedBy: r.requested_by, requestedAt: r.requested_at, decidedBy: r.decided_by, decisionNote: r.decision_note, reversedAt: r.reversed_at, reversalReason: r.reversal_reason }),
   repayments: r => ({ id: r.id, loanId: r.loan_id, memberId: r.member_id, amount: n(r.amount), principalPaid: n(r.principal_paid), interestPaid: n(r.interest_paid), penaltyPaid: n(r.penalty_paid), method: r.method, ref: r.reference, date: r.pay_date, journalId: r.journal_id, createdAt: r.created_at, createdBy: r.created_by }),
   dividends: r => ({ id: r.id, cycleId: r.cycle_id, memberId: r.member_id, averageBalance: n(r.avg_balance), rate: Number(r.rate), share: n(r.share), createdAt: r.created_at, paidAt: r.paid_at, paidMethod: r.paid_method }),
+  socialContributions: r => ({ id: r.id, memberId: r.member_id, cycleId: r.cycle_id, amount: n(r.amount), method: r.method, channel: r.channel, ref: r.reference, date: r.tx_date, note: r.note || '', journalId: r.journal_id, createdAt: r.created_at, reversedAt: r.reversed_at, reversalReason: r.reversal_reason }),
+  socialRequests: r => ({ id: r.id, cycleId: r.cycle_id, kind: r.kind, purpose: r.purpose, beneficiary: r.beneficiary || '', amount: n(r.amount), status: r.status, requestedAt: r.requested_at, membersTotal: r.members_total, votesYes: r.votes_yes, votesNo: r.votes_no, voteNote: r.vote_note || '', decidedAt: r.decided_at, paidAt: r.paid_at, method: r.method, reference: r.reference || '' }),
+  socialShares: r => ({ id: r.id, cycleId: r.cycle_id, memberId: r.member_id, contributed: n(r.contributed), share: n(r.share), method: r.method, paidAt: r.paid_at }),
   audit: r => ({ id: r.seq, seq: r.seq, type: r.action, detail: r.detail, at: r.at, by: r.actor_id, byName: r.actor_name, hash: r.hash, prevHash: r.prev_hash }),
   policies: r => ({ id: r.id, version: r.version, effectiveFrom: r.effective_from, status: r.status, values: r.values, note: r.note, proposedBy: r.proposed_by, proposedAt: r.proposed_at, decidedBy: r.decided_by, decidedAt: r.decided_at, decisionNote: r.decision_note }),
 };
@@ -34,6 +37,9 @@ const loaders = {
   },
   expenses: async () => (await selectAll('expenses', 'requested_at')).map(mappers.expenses),
   dividends: async () => (await selectAll('dividends', 'created_at')).map(mappers.dividends),
+  socialContributions: async () => (await selectAll('social_contributions', 'created_at')).map(mappers.socialContributions),
+  socialRequests: async () => (await selectAll('social_requests', 'requested_at')).map(mappers.socialRequests),
+  socialShares: async () => (await selectAll('social_shares', 'paid_at')).map(mappers.socialShares),
   audit: async () => (await selectAll('audit_log', 'seq')).map(mappers.audit),
   policies: async () => (await selectAll('policy_versions', 'version')).map(mappers.policies),
   loans: async () => {

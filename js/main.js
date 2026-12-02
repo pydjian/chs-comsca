@@ -11,6 +11,7 @@ import { renderSetup, renderLogin } from './views/auth.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderPortal } from './views/portal.js';
 import { openChangePassword } from './views/account.js';
+import { renderSocial } from './views/social.js';
 import { renderMembers } from './views/members.js';
 import { renderCollections } from './views/collections.js';
 import { renderLoans } from './views/loans.js';
@@ -27,6 +28,7 @@ const ROUTES = [
   { path: '#/me',          label: 'My Account',  icon: 'user',      group: 'Overview',       render: renderPortal,      allow: u => u.role === 'member' },
   { path: '#/members',     label: 'Members',     icon: 'users',     group: 'Operations',     render: renderMembers,     allow: () => can('member.manage') },
   { path: '#/collections', label: 'Collections', icon: 'banknote',  group: 'Operations',     render: renderCollections, allow: () => can('tx.post') },
+  { path: '#/social',      label: 'Social Fund', icon: 'gift',      group: 'Operations',     render: renderSocial,      allow: () => can('social.view') },
   { path: '#/loans',       label: 'Loans',       icon: 'landmark',  group: 'Operations',     render: renderLoans,       allow: () => can('loan.prepare') },
   { path: '#/reports',     label: 'Reports',     icon: 'file',      group: 'Oversight',      render: renderReports,     allow: () => can('report.view') },
   { path: '#/audit',       label: 'Audit',       icon: 'shield',    group: 'Oversight',      render: renderAudit,       allow: () => can('audit.view') },

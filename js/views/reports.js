@@ -51,7 +51,7 @@ async function summary({ cycle, pane }) {
   const [pl, b] = await Promise.all([incomeStatement(cycle?.id || null), balances()]);
   const g = c => b.get(c) || 0;
   const assets = g('1000') + g('1010') + g('1100');
-  const liab = g('2000') + g('2100');
+  const liab = g('2000') + g('2100') + g('2200');
   // Open (not-yet-closed) income and expense sit outside Retained Earnings until the cycle is closed.
   const openPL = g('4000') + g('4100') + g('4200') - g('5000');
   const equity = g('3000') + openPL;
@@ -79,7 +79,7 @@ async function summary({ cycle, pane }) {
           <tr><td>Cash on hand</td><td class="num">${money(g('1000'))}</td></tr><tr><td>Digital wallet / bank</td><td class="num">${money(g('1010'))}</td></tr><tr><td>Loans receivable</td><td class="num">${money(g('1100'))}</td></tr>
           <tr><td><b>Total assets</b></td><td class="num"><b>${money(assets)}</b></td></tr>
           <tr><th colspan="2">What it owes and owns</th></tr>
-          <tr><td>Member savings</td><td class="num">${money(g('2000'))}</td></tr><tr><td>Dividends payable</td><td class="num">${money(g('2100'))}</td></tr>
+          <tr><td>Member savings</td><td class="num">${money(g('2000'))}</td></tr><tr><td>Dividends payable</td><td class="num">${money(g('2100'))}</td></tr><tr><td>Social Fund (set aside, not for lending)</td><td class="num">${money(g('2200'))}</td></tr>
           <tr><td>Retained earnings</td><td class="num">${money(g('3000'))}</td></tr><tr><td>Income this cycle (not yet closed)</td><td class="num">${money(openPL)}</td></tr>
           <tr><td><b>Total liabilities &amp; equity</b></td><td class="num"><b>${money(liab + equity)}</b></td></tr></tbody></table>
         <p class="hint" style="margin-top:.6rem">As of today, across all cycles.</p></div>
