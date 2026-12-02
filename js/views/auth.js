@@ -58,7 +58,7 @@ export function renderSetup(root, onComplete) {
         ${moneyField({ name: 'minContribution', label: 'Minimum contribution', value: state.minContribution })}
         ${moneyField({ name: 'maxContribution', label: 'Maximum contribution', value: state.maxContribution })}
         <label>Loan interest (% per month)<input name="rate" type="number" step="0.01" min="0" max="20" required value="${state.rate}"></label>
-        <label>Borrowing limit (× member savings)<input name="multiplier" type="number" step="0.5" min="0.5" max="10" required value="${state.multiplier}"><span class="hint">A member with ₱10,000 saved can borrow up to ₱10,000 × this number.</span></label>
+        <label>Borrowing limit (× member savings)<input name="multiplier" type="number" step="0.5" min="0.5" max="100" required value="${state.multiplier}"><span class="hint">A member with ₱10,000 saved can borrow up to ₱10,000 × this number.</span></label>
       </div>`,
     () => `
       <div class="form-grid">

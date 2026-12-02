@@ -67,7 +67,7 @@ async function policyTab({ pane, user, ctx }) {
           <option value="flat" ${p.loanInterestMethod !== 'declining' ? 'selected' : ''}>Flat — rate × original amount × months</option>
           <option value="declining" ${p.loanInterestMethod === 'declining' ? 'selected' : ''}>Declining balance — rate × amount still owed</option></select>
           <span class="hint">Example: ₱15,000 for 3 months at 2.5% → flat ₱1,125 interest; declining ₱750. Applies to loans requested after this takes effect.</span></label>
-        <label>Borrowing limit (× savings)<input name="loanMaxMultiplier" type="number" step="0.5" min="0.5" max="10" value="${p.loanMaxMultiplier}" required></label>
+        <label>Borrowing limit (× savings)<input name="loanMaxMultiplier" type="number" step="0.5" min="0.5" max="100" value="${p.loanMaxMultiplier}" required></label>
         <label>Default term (months)<input name="loanTermMonths" type="number" min="1" max="60" value="${p.loanTermMonths}" required></label>
         <label>Grace period (days)<input name="loanGraceDays" type="number" min="0" max="60" value="${p.loanGraceDays}" required></label></div></div>
       <div class="card form-section"><h3>Penalties &amp; share-out</h3><div class="form-grid">
