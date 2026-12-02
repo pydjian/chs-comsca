@@ -1,18 +1,97 @@
 {
+  "id": "./",
   "name": "CoMSCA — Cabalinadan High School",
   "short_name": "CoMSCA",
-  "description": "Community Managed Savings and Credit Association — local-first financial management.",
-  "id": "/comsca-chs/",
-  "start_url": "./index.html",
+  "description": "Community Managed Savings and Credit Association: savings, loans, collections and reports for Cabalinadan High School.",
+  "lang": "en-PH",
+  "dir": "ltr",
+  "start_url": "./index.html?source=pwa",
   "scope": "./",
   "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "orientation": "any",
-  "background_color": "#0b3d2e",
-  "theme_color": "#0b3d2e",
-  "categories": ["finance", "productivity"],
+  "background_color": "#0a3d2f",
+  "theme_color": "#0a3d2f",
+  "categories": [
+    "finance",
+    "business"
+  ],
+  "prefer_related_applications": false,
   "icons": [
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Record collections",
+      "short_name": "Collections",
+      "url": "./index.html?source=shortcut#/collections",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Loans",
+      "short_name": "Loans",
+      "url": "./index.html?source=shortcut#/loans",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Members",
+      "short_name": "Members",
+      "url": "./index.html?source=shortcut#/members",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "screenshots/wide.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Dashboard: what needs attention today"
+    },
+    {
+      "src": "screenshots/narrow.png",
+      "sizes": "720x1280",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Dashboard on a phone"
+    }
   ]
 }

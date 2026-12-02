@@ -1,7 +1,8 @@
 /* Service worker: caches the app shell (HTML/CSS/JS) so it loads fast. It never touches data — all records come live from Supabase
    (cross-origin requests are ignored below). */
 
-const CACHE = 'comsca-chs-v16';
+const CACHE = 'comsca-chs-v17';
+const FONTS = 'comsca-fonts-v1';
 const PRECACHE = [
   './',
   './index.html',
@@ -9,10 +10,16 @@ const PRECACHE = [
   './css/app.css',
   './css/premium.css',
   './js/fx.js',
+  './js/pwa.js',
+  './js/crypto.js',
   './icons/logo-128.png',
   './icons/favicon-32.png',
   './icons/icon-192.png',
-'./js/main.js',
+  './icons/icon-512.png',
+  './icons/logo.png',
+  './icons/favicon-16.png',
+  './icons/apple-touch-icon.png',
+  './js/main.js',
   './js/icons.js',
   './js/ui.js',
   './js/queries.js',
@@ -45,7 +52,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== FONTS).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -54,7 +61,16 @@ self.addEventListener('fetch', event => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
+    // Web fonts: serve from cache instantly, refresh in the background, so the brand type also works offline.
+    event.respondWith(caches.open(FONTS).then(async c => {
+      const hit = await c.match(request);
+      const net = fetch(request).then(r => { if (r.ok || r.type === 'opaque') c.put(request, r.clone()); return r; }).catch(() => hit);
+      return hit || net;
+    }));
+    return;
+  }
+  if (url.origin !== self.location.origin) return;     // Supabase and everything else: never touched
 
   event.respondWith(
     caches.match(request).then(cached => {

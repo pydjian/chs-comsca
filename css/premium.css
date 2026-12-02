@@ -274,3 +274,48 @@ td.num,th.num{font-feature-settings:'tnum'}
   .page{padding-bottom:calc(var(--bottom-h) + 2rem + env(safe-area-inset-bottom))}
   .bottom-nav{height:calc(var(--bottom-h) + env(safe-area-inset-bottom))}
 }
+
+/* ---------- Collapsible sidebar ---------- */
+.shell{transition:grid-template-columns .28s var(--ease)}
+.sidebar{overflow-x:hidden}
+.brand{position:relative}
+.sb-toggle{margin-left:auto;flex:none;width:30px;height:30px;border-radius:9px;border:1px solid #ffffff22;background:#ffffff10;color:#d3e4dc;display:grid;place-items:center;cursor:pointer;transition:background .2s,transform .2s var(--ease)}
+.sb-toggle:hover{background:#ffffff26;color:#fff}
+.sb-toggle:focus-visible{outline:2px solid var(--gold-3);outline-offset:2px}
+.navlink.install{width:100%;background:transparent;border:1px dashed #c9a24b88;color:var(--gold-3);cursor:pointer;margin:.4rem 0;font:inherit;font-size:.9rem;font-weight:600}
+.navlink.install:hover{background:#c9a24b22;color:#fff}
+.navlink.install[hidden]{display:none}
+.shell.collapsed{--sidebar-w:76px}
+.shell.collapsed .sidebar{padding-inline:.6rem}
+.shell.collapsed .brand{flex-direction:column;gap:.6rem;padding:.35rem 0 1rem;align-items:center}
+.shell.collapsed .brand-text,.shell.collapsed .navlink span:not(.nav-badge),.shell.collapsed .me .who,.shell.collapsed #changePw{display:none}
+.shell.collapsed .sb-toggle{margin-left:0}
+.shell.collapsed .nav-label{font-size:0;height:1px;padding:0;margin:.7rem .8rem;background:#ffffff22}
+.shell.collapsed .navlink{justify-content:center;padding:.65rem 0}
+.shell.collapsed .navlink[aria-current=page]{box-shadow:inset 3px 0 0 var(--gold),inset 0 0 0 1px #ffffff12}
+.shell.collapsed .navlink:hover{transform:none}
+.shell.collapsed .nav-badge{position:absolute;top:3px;right:6px;min-width:18px;height:18px;font-size:.64rem;margin:0}
+.shell.collapsed .me{flex-direction:column;gap:.5rem;padding:.8rem 0 0;justify-content:center}
+.shell.collapsed .me .icon-btn{width:36px;height:36px}
+.shell.collapsed .navlink.install{border-style:solid;padding:.65rem 0}
+@media (max-width:980px){.sb-toggle{display:none}}
+
+/* ---------- Install banner ---------- */
+.install-banner{position:fixed;z-index:60;right:1.25rem;bottom:1.25rem;width:min(400px,calc(100vw - 2rem));display:grid;grid-template-columns:auto 1fr;gap:.75rem 1rem;align-items:center;
+  background:#fff;border:1px solid #e3e8e2;border-radius:18px;padding:1rem;box-shadow:var(--shadow-lg);animation:toastIn .5s var(--ease) both}
+.install-banner img{border-radius:50%;box-shadow:0 0 0 2px var(--gold)}
+.install-banner .ib-text b{display:block;font-family:var(--serif);font-size:1.05rem}
+.install-banner .ib-text span{font-size:.82rem;color:var(--muted);line-height:1.35;display:block}
+.install-banner .ib-acts{grid-column:1/-1;display:flex;gap:.5rem;justify-content:flex-end}
+@media (max-width:980px){.install-banner{left:1rem;right:1rem;width:auto;bottom:calc(var(--bottom-h) + 1rem + env(safe-area-inset-bottom))}}
+.ios-steps{margin:.25rem 0 .5rem;padding-left:1.2rem;display:grid;gap:.6rem;line-height:1.5}
+
+/* ---------- Installed-app polish ---------- */
+html{-webkit-tap-highlight-color:transparent}
+.topbar{padding-top:env(safe-area-inset-top);height:calc(var(--topbar-h) + env(safe-area-inset-top))}
+@media (display-mode: standalone){
+  body{overscroll-behavior-y:none;-webkit-user-select:none;user-select:none}
+  input,textarea,.selectable,td,.card p{-webkit-user-select:text;user-select:text}
+}
+@media (display-mode: standalone) and (min-width:981px){.shell{min-height:100dvh}.sidebar{height:100dvh}}
+@media print{.install-banner,.sb-toggle,.navlink.install{display:none!important}}

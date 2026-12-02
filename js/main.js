@@ -1,5 +1,6 @@
 /* Application shell: bootstrap, role-aware router, navigation, connectivity, auto-lock. */
 
+import { installState, promptInstall, onInstallChange, nudgeAllowed, snoozeNudge } from './pwa.js';
 import { enhance } from './fx.js';
 import { esc, toast, h, icon, initials, modal, skeleton } from './ui.js';
 import { restoreSession, session, logout, can, touchSession, ROLES } from './auth.js';
@@ -90,8 +91,10 @@ function buildShell() {
     <a class="skip" href="#view">Skip to content</a>
     <div class="shell">
       <aside class="sidebar" aria-label="Primary">
-        <div class="brand"><img class="mark" src="icons/logo-128.png" alt="" width="40" height="40"><div><b>CoMSCA</b><span>Cabalinadan High School</span></div></div>
+        <div class="brand"><img class="mark" src="icons/logo-128.png" alt="" width="40" height="40"><div class="brand-text"><b>CoMSCA</b><span>Cabalinadan High School</span></div>
+          <button type="button" class="sb-toggle" id="sbToggle" aria-controls="nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar ( [ )">${icon('left', 18)}</button></div>
         <nav id="nav" aria-label="Main"></nav>
+        <button type="button" class="navlink install" id="installBtn" hidden title="Install CoMSCA as an app">${icon('download', 19)}<span>Install app</span></button>
         <div class="me">
           <span class="avatar" aria-hidden="true">${esc(initials(user.name))}</span>
           <div class="who"><b>${esc(user.name)}</b><span>${esc(ROLES[user.role])}</span></div>
@@ -111,6 +114,8 @@ function buildShell() {
     </div>
     <nav class="bottom-nav" id="bottomNav" aria-label="Main"></nav>`;
   document.getElementById('signOut').addEventListener('click', signOut);
+  initSidebar();
+  initInstallUI();
   document.getElementById('changePw').addEventListener('click', openChangePassword);
   paintConnectivity();
   refreshShell();
@@ -133,7 +138,7 @@ async function refreshShell() {
   nav.innerHTML = groups.map(g => `
     <div class="nav-label">${esc(g)}</div>
     ${routes.filter(r => r.group === g).map(r => `
-      <a class="navlink" href="${r.path}" data-route="${r.path}">${icon(r.icon, 19)}<span>${esc(r.label)}</span>
+      <a class="navlink" href="${r.path}" data-route="${r.path}" title="${esc(r.label)}">${icon(r.icon, 19)}<span>${esc(r.label)}</span>
         ${badges[r.path] ? `<span class="nav-badge" aria-label="${badges[r.path]} need action">${badges[r.path]}</span>` : ''}</a>`).join('')}`).join('');
 
   // Mobile bottom navigation: first four destinations + "More".
@@ -162,13 +167,83 @@ function openMore(rest) {
     title: user.name, subtitle: esc(ROLES[user.role]), size: 'sm',
     body: `<div class="stack-sm">
       ${rest.map(r => `<a class="btn block" style="justify-content:flex-start" href="${r.path}" data-go>${icon(r.icon, 18)}${esc(r.label)}</a>`).join('')}
+      ${['prompt', 'ios'].includes(installState()) ? `<button type="button" class="btn block" data-install style="justify-content:flex-start">${icon('download', 18)}Install app</button>` : ''}
       <button type="button" class="btn block" data-pw style="justify-content:flex-start">${icon('key', 18)}Change password</button>
       <button type="button" class="btn block outline-danger" data-out style="justify-content:flex-start">${icon('logout', 18)}Sign out</button></div>`,
     actions: [{ label: 'Close' }],
   });
   document.querySelectorAll('.modal [data-go]').forEach(a => a.addEventListener('click', () => document.querySelector('.modal [data-close]')?.click()));
+  document.querySelector('.modal [data-install]')?.addEventListener('click', () => { document.querySelector('.modal [data-close]')?.click(); setTimeout(runInstall, 60); });
   document.querySelector('.modal [data-pw]')?.addEventListener('click', () => { document.querySelector('.modal [data-close]')?.click(); setTimeout(openChangePassword, 60); });
   document.querySelector('.modal [data-out]')?.addEventListener('click', () => { document.querySelector('.modal [data-close]')?.click(); signOut(); });
+}
+
+/* ---------------- Collapsible sidebar ---------------- */
+
+const SB_KEY = 'comsca.sidebar';
+
+function sidebarWanted() {
+  try { const v = localStorage.getItem(SB_KEY); if (v) return v === 'collapsed'; } catch { /* storage blocked */ }
+  return window.matchMedia('(min-width:981px) and (max-width:1199px)').matches;     // narrow laptops start as a slim rail
+}
+
+function setSidebar(collapsed, { persist = true } = {}) {
+  const shell = document.querySelector('.shell'), btn = document.getElementById('sbToggle');
+  if (!shell || !btn) return;
+  shell.classList.toggle('collapsed', collapsed);
+  btn.setAttribute('aria-expanded', String(!collapsed));
+  const label = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+  btn.setAttribute('aria-label', label); btn.title = `${label} ( [ )`;
+  btn.innerHTML = icon(collapsed ? 'right' : 'left', 18);
+  if (persist) { try { localStorage.setItem(SB_KEY, collapsed ? 'collapsed' : 'expanded'); } catch { /* ignore */ } }
+}
+
+function initSidebar() {
+  setSidebar(sidebarWanted(), { persist: false });
+  document.getElementById('sbToggle')?.addEventListener('click', () => setSidebar(!document.querySelector('.shell').classList.contains('collapsed')));
+}
+document.addEventListener('keydown', e => {
+  if (e.key !== '[' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (/^(input|textarea|select)$/i.test(e.target?.tagName || '') || e.target?.isContentEditable) return;
+  const shell = document.querySelector('.shell'); if (shell) setSidebar(!shell.classList.contains('collapsed'));
+});
+
+/* ---------------- Install as app ---------------- */
+
+function iosSteps() {
+  modal({
+    title: 'Install CoMSCA', subtitle: 'Add it to your home screen', size: 'sm',
+    body: `<ol class="ios-steps">
+      <li>Tap the <b>Share</b> button in Safari (the square with an arrow).</li>
+      <li>Scroll and choose <b>Add to Home Screen</b>.</li>
+      <li>Tap <b>Add</b>. CoMSCA opens like an app, full screen.</li></ol>`,
+    actions: [{ label: 'Got it', primary: true }],
+  });
+}
+
+async function runInstall() {
+  const st = installState();
+  if (st === 'prompt') { const r = await promptInstall(); if (r === 'accepted') toast('CoMSCA is being installed.', 'success'); }
+  else if (st === 'ios') iosSteps();
+}
+
+function initInstallUI() {
+  const btn = document.getElementById('installBtn');
+  const paint = st => { if (btn) btn.hidden = !['prompt', 'ios'].includes(st); if (st === 'installed') document.querySelector('.install-banner')?.remove(); };
+  btn?.addEventListener('click', runInstall);
+  onInstallChange(paint); paint(installState());
+  // One gentle, dismissible nudge a few seconds in (not on every visit).
+  setTimeout(() => {
+    const st = installState();
+    if (!['prompt', 'ios'].includes(st) || !nudgeAllowed() || document.querySelector('.install-banner') || !document.querySelector('.shell')) return;
+    const b = document.createElement('div');
+    b.className = 'install-banner'; b.setAttribute('role', 'region'); b.setAttribute('aria-label', 'Install CoMSCA');
+    b.innerHTML = `<img src="icons/logo-128.png" alt="" width="44" height="44"><div class="ib-text"><b>Install CoMSCA</b><span>One tap from your home screen, full screen, faster to open.</span></div>
+      <div class="ib-acts"><button type="button" class="btn sm primary" data-ib-install>Install</button><button type="button" class="btn sm ghost" data-ib-later>Not now</button></div>`;
+    document.body.appendChild(b);
+    b.querySelector('[data-ib-install]').addEventListener('click', () => { b.remove(); runInstall(); });
+    b.querySelector('[data-ib-later]').addEventListener('click', () => { snoozeNudge(14); b.remove(); });
+  }, 6000);
 }
 
 function markActive() {
