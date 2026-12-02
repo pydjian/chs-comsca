@@ -65,6 +65,8 @@ a{color:var(--brand-2)}
 .nav-badge{background:linear-gradient(180deg,#e2bd62,#c9a24b);box-shadow:0 2px 6px -2px #0008}
 .sidebar .me{border-top:1px solid #ffffff18;margin:.5rem -.2rem 0;padding:.85rem .6rem 0}
 .avatar{background:linear-gradient(145deg,#c9a24b,#9c7a2c);color:#1c1400;font-weight:800;box-shadow:0 4px 10px -4px #000a}
+/* On light surfaces the avatar is emerald with white initials (the dark-on-dark pairing was unreadable) */
+.picked .avatar,.card .avatar{background:linear-gradient(145deg,#14694d,#0a3d2f);color:#fff;box-shadow:0 0 0 2px #fff,0 0 0 3.5px #c9a24b;text-shadow:0 1px 1px #0005}
 
 /* ---------- Top bar & mobile nav ---------- */
 .topbar{background:rgba(255,255,255,.72);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px);border-bottom:1px solid #e3e8e2cc}
@@ -200,3 +202,58 @@ td.num,th.num{font-feature-settings:'tnum'}
 
 @media (prefers-reduced-motion:reduce){.hero::before{display:none}.pill .dot{animation:none}}
 @media print{.hero{background:#fff;color:#000;box-shadow:none;border:1px solid #bbb}.hero *{color:#000!important}body{background:#fff}}
+
+/* ---------- Phones ---------- */
+@media (max-width:640px){
+  /* Table rows become compact two-column cards (label above value) instead of one label/value pair per line */
+  .rtable tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.5rem 1rem;padding:.85rem 1rem}
+  .rtable td{display:block;text-align:left;padding:0;min-width:0;overflow-wrap:anywhere}
+  .rtable td::before{display:block;margin-bottom:.12rem;font-size:.66rem;letter-spacing:.08em}
+  .rtable td.lead{grid-column:1/-1;padding-bottom:0;font-size:.95rem}
+  .rtable td.acts{grid-column:1/-1;display:flex;justify-content:flex-end;gap:.5rem;padding-top:.15rem}
+  .rtable td.num{font-weight:650}
+  .rtable td .badge{margin-top:.1rem}
+
+  /* Touch targets */
+  .btn,.tab,.chip,.icon-btn{min-height:44px}
+  .btn.sm{min-height:40px}
+  input,select,textarea{font-size:16px;min-height:46px}          /* 16px stops iOS zooming into the field */
+  .seg span{min-height:42px}
+  .navlink,.bottom-nav a,.bottom-nav button{min-height:48px}
+
+  /* Filter bars: controls pair up, buttons take the full row */
+  .toolbar{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+  .toolbar>*{min-width:0}
+  .toolbar>.btn{grid-column:1/-1}
+  .toolbar .search,.toolbar .info,.toolbar .btn:last-child:nth-child(odd){grid-column:1/-1}
+  .toolbar label{display:grid!important;gap:.25rem;font-size:.74rem}
+  .toolbar input[type=date]{width:100%!important;min-width:0;padding-inline:.6rem}
+  .toolbar input,.toolbar select{min-width:0}
+  input[type=date]{min-width:0}
+  .toolbar select{width:100%}
+
+  /* Tabs: hint that the strip scrolls */
+  .tabs{-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent);padding-right:1.5rem;scroll-snap-type:x proximity}
+  .tab{scroll-snap-align:start}
+
+  .page{gap:1rem}
+  .page-head{align-items:flex-start}
+  h1{font-size:1.5rem}
+  .card-head{margin-bottom:.8rem}
+  .card.flush>.card-head{padding:.85rem 1rem}
+  .queue a,.queue .qrow{padding:.8rem 1rem}
+  .hero{padding:1.25rem}
+  .kpi-band .tiles{gap:.75rem}
+  .kpi{padding:.9rem}
+  .kpi .value{font-size:1.2rem}
+  .modal-head{padding:1rem 1.1rem .6rem}.modal-body{padding:.25rem 1.1rem 1rem}
+  .modal-foot{padding:.75rem 1.1rem calc(.75rem + env(safe-area-inset-bottom))}
+  .drawer-foot{padding-bottom:calc(.85rem + env(safe-area-inset-bottom))}
+  .modal{animation:sheetUp .35s var(--ease)}
+  .sheet-bar{bottom:calc(var(--bottom-h) + .5rem + env(safe-area-inset-bottom))}
+}
+@keyframes sheetUp{from{transform:translateY(40px);opacity:0}}
+@media (max-width:980px){
+  .page{padding-bottom:calc(var(--bottom-h) + 2rem + env(safe-area-inset-bottom))}
+  .bottom-nav{height:calc(var(--bottom-h) + env(safe-area-inset-bottom))}
+}
