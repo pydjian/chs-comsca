@@ -45,6 +45,7 @@ export function addMonths(isoDate, n) {
 export const listCycles = async () => (await all('cycles')).sort((a, b) => b.startDate.localeCompare(a.startDate));
 export const activeCycle = async () => (await all('cycles')).find(c => c.status === 'active') || null;
 export async function createCycle({ name, startDate, months }) { const id = await rpc('rpc_start_cycle', { p_name: name, p_start: startDate, p_months: months }); invalidate(); return id; }
+export async function updateCycle(cycleId, { name, startDate, months }) { await rpc('rpc_update_cycle', { p_id: cycleId, p_name: name, p_start: startDate, p_months: months }); invalidate(); }
 export async function closeCycle(cycleId) {
   const r = await rpc('rpc_close_cycle', { p_cycle: cycleId }); invalidate(); resetLedgerCache();
   return { netIncome: Number(r.net_income), pool: Number(r.pool), recipients: r.recipients };

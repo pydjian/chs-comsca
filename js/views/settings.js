@@ -7,7 +7,7 @@ import {
 import { session, can, createUser, listUsers, resetPassword, setUserStatus, ROLES, CAPS } from '../auth.js';
 import { all } from '../db.js';
 import {
-  getPolicy, proposePolicy, decidePolicy, listPolicyVersions, listCycles, activeCycle, createCycle, closeCycle, listMembers, payDividend,
+  getPolicy, proposePolicy, decidePolicy, listPolicyVersions, listCycles, activeCycle, createCycle, updateCycle, addMonths, closeCycle, listMembers, payDividend,
 } from '../domain.js';
 import { incomeStatement, balances, verifyAll, today } from '../ledger.js';
 
@@ -147,6 +147,7 @@ async function cyclesTab({ pane, user, ctx }) {
   pane.innerHTML = `
     <div class="card">${active ? `
       <div class="card-head"><h2>${esc(active.name)}</h2><span class="badge ${left < 0 ? 'danger' : 'ok'}">${left < 0 ? 'ended' : 'active'}</span><div class="spacer"></div>
+        <button class="btn" id="editCycle">Edit name &amp; period</button>
         <button class="btn danger" id="closeCycle">Close cycle &amp; compute share-out</button></div>
       <div class="progress" role="progressbar" aria-valuenow="${elapsed}" aria-valuemin="0" aria-valuemax="100"><i style="width:${elapsed}%"></i></div>
       <p class="hint" style="margin-top:.5rem">${fmtDate(active.startDate)} → ${fmtDate(active.endDate)} · ${left >= 0 ? left + ' days left' : -left + ' days past the end date'}</p>`
@@ -177,6 +178,25 @@ async function cyclesTab({ pane, user, ctx }) {
         const d = Object.fromEntries(api.data()); await createCycle({ name: d.name, startDate: d.startDate, months: Number(d.months) }, user); } }],
     });
     if (ok) { toast('Cycle opened.', 'success'); await ctx.refreshShell(); ctx.reload(); }
+  });
+  pane.querySelector('#editCycle')?.addEventListener('click', async () => {
+    const ok = await modal({
+      title: 'Edit cycle', subtitle: 'The period must still cover every contribution and loan already recorded in this cycle.', size: 'sm',
+      body: `<label>Name<input name="name" value="${esc(active.name)}" required></label>
+        <label>Start date<input name="startDate" type="date" value="${esc(active.startDate)}" required></label>
+        <label>Length (months)<input name="months" type="number" min="1" max="60" value="${active.months}" required><span class="hint" data-end></span></label>`,
+      onOpen: api => {
+        const f = api.form.elements, end = api.root.querySelector('[data-end]');
+        const paint = () => { end.textContent = f.startDate.value && +f.months.value >= 1 ? `Ends on ${fmtDate(addMonths(f.startDate.value, +f.months.value))}` : ''; };
+        f.startDate.addEventListener('input', paint); f.months.addEventListener('input', paint); paint();
+      },
+      actions: [{ label: 'Cancel', value: false }, { label: 'Save changes', kind: 'primary', onClick: async api => {
+        const d = Object.fromEntries(api.data());
+        if (!d.name.trim()) throw new Error('Name the cycle.');
+        if (!d.startDate) throw new Error('Choose a start date.');
+        await updateCycle(active.id, { name: d.name, startDate: d.startDate, months: Number(d.months) }); } }],
+    });
+    if (ok) { toast('Cycle updated.', 'success'); await ctx.refreshShell(); ctx.reload(); }
   });
   pane.querySelector('#closeCycle')?.addEventListener('click', () => closeWizard(active));
   pane.querySelector('#shareSel')?.addEventListener('change', e => { ST.shareCycle = e.target.value; ctx.reload(); });
