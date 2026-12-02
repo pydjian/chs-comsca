@@ -4,7 +4,7 @@
 
 import {
   esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, segmented, moneyField, parsePesos, centsToInput, toast, modal,
-  confirmDialog, memberPicker, badgeForStatus, emptyState, paginate, pagerHtml, bindPager, debounce, fmtDate, alertBox,
+  confirmDialog, memberPicker, badgeForStatus, emptyState, paginate, pageSize, pagerHtml, bindPager, debounce, fmtDate, alertBox,
   drawer, toCSV, download, pesosPlain,
 } from '../ui.js';
 import { can } from '../auth.js';
@@ -92,7 +92,7 @@ export async function renderLoans(mount, ctx) {
   }
 
   function paintList() {
-    const list = rows(); const p = paginate(list, L.page, 20); L.page = p.page;
+    const list = rows(); const p = paginate(list, L.page, pageSize(20)); L.page = p.page;
     const el = mount.querySelector('#llist');
     const emptyMsg = {
       pending: ['Nothing is waiting for approval.', 'No pending requests'], approved: ['No approved loans are waiting for release.', 'Nothing to release'],

@@ -4,7 +4,7 @@
 
 import {
   esc, money, icon, pageHeader, tabsHtml, bindTabs, segmented, moneyField, parsePesos, centsToInput, toast, modal,
-  confirmDialog, memberPicker, badgeForStatus, emptyState, paginate, pagerHtml, bindPager, debounce, fmtDate,
+  confirmDialog, memberPicker, badgeForStatus, emptyState, paginate, pageSize, pagerHtml, bindPager, debounce, fmtDate,
   alertBox, toCSV, download, pesosPlain, kpi,
 } from '../ui.js';
 import { getPolicy, activeCycle, listMembers, listSavings, recordContribution, recordWithdrawal, listSocialContributions, recordSocialContribution } from '../domain.js';
@@ -469,7 +469,7 @@ function paintHistory(pane, { savings, memberOf, cycle, ctx, mount }) {
     });
   };
   function paint() {
-    const list = rows(); const p = paginate(list, H.page, 25); H.page = p.page;
+    const list = rows(); const p = paginate(list, H.page, pageSize(25)); H.page = p.page;
     const net = list.reduce((s, r) => s + (r.type === 'withdrawal' ? -r.amount : r.amount), 0);
     pane.querySelector('#hlist').innerHTML = list.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable">
       <thead><tr><th>Date</th><th>Member</th><th>Type</th><th>Method</th><th class="hide-m">Reference</th><th class="num">Amount</th><th></th></tr></thead>

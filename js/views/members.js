@@ -2,7 +2,7 @@
 
 import {
   esc, money, icon, kpi, pageHeader, modal, confirmDialog, toast, drawer, badgeForStatus, emptyState,
-  paginate, pagerHtml, bindPager, debounce, fmtDate, initials, alertBox, toCSV, download, pesosPlain,
+  paginate, pageSize, pagerHtml, bindPager, debounce, fmtDate, initials, alertBox, toCSV, download, pesosPlain,
 } from '../ui.js';
 import { can, createUser, resetPassword } from '../auth.js';
 import { all, byIndex } from '../db.js';
@@ -70,7 +70,7 @@ export async function renderMembers(mount, ctx) {
 
   function paintList() {
     const rows = filtered();
-    const p = paginate(rows, st.page, 25);
+    const p = paginate(rows, st.page, pageSize(25));
     st.page = p.page;
     const list = mount.querySelector('#list');
     list.innerHTML = rows.length ? `

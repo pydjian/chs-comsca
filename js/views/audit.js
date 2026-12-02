@@ -1,7 +1,7 @@
 /* Audit: integrity verification + searchable, human-readable event trail. */
 
 import {
-  esc, money, icon, kpi, pageHeader, emptyState, fmtDateTime, drawer, toCSV, download, paginate, pagerHtml,
+  esc, money, icon, kpi, pageHeader, emptyState, fmtDateTime, drawer, toCSV, download, paginate, pageSize, pagerHtml,
   bindPager, debounce, alertBox, toast,
 } from '../ui.js';
 import { all } from '../db.js';
@@ -73,15 +73,15 @@ export async function renderAudit(mount, ctx) {
   mount.querySelector('#at').value = A.type;
 
   function paint() {
-    const list = filtered(); const p = paginate(list, A.page, 25); A.page = p.page;
+    const list = filtered(); const p = paginate(list, A.page, pageSize(25)); A.page = p.page;
     const el = mount.querySelector('#alist');
     el.innerHTML = list.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable">
-      <thead><tr><th>When</th><th>Event</th><th>By</th><th class="hide-m">Details</th><th class="hide-m">#</th></tr></thead>
+      <thead><tr><th>When</th><th>Event</th><th>By</th><th>Details</th><th class="hide-m">#</th></tr></thead>
       <tbody>${p.rows.map(r => `<tr class="click" tabindex="0" data-id="${r.id}">
         <td class="lead" data-label="When">${esc(fmtDateTime(r.at))}</td>
         <td data-label="Event"><span class="badge ${tone(r.type)}">${esc(LABELS[r.type] || r.type)}</span></td>
         <td data-label="By">${esc(r.byName || r.by)}</td>
-        <td class="hide-m"><span class="hint">${esc(summarize(r))}</span></td><td class="hide-m hint">${r.seq}</td></tr>`).join('')}</tbody></table></div>${pagerHtml(p)}`
+        <td class="full"><span class="hint">${esc(summarize(r))}</span></td><td class="hide-m hint">${r.seq}</td></tr>`).join('')}</tbody></table></div>${pagerHtml(p)}`
       : emptyState('No events match these filters.', { ic: 'search' });
     el.querySelectorAll('tr.click').forEach(tr => {
       const open = () => detail(rows.find(r => r.id === tr.dataset.id));

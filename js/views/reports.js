@@ -2,7 +2,7 @@
 
 import {
   esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, emptyState, fmtDate, toCSV, download, pesosPlain,
-  paginate, pagerHtml, bindPager, debounce, alertBox, badgeForStatus,
+  paginate, pageSize, pagerHtml, bindPager, debounce, alertBox, badgeForStatus,
 } from '../ui.js';
 import { getPolicy, listCycles, activeCycle, listMembers, listSavings, listLoans, loanOutstanding } from '../domain.js';
 import { trialBalance, incomeStatement, balances, today, COA } from '../ledger.js';
@@ -104,7 +104,7 @@ async function byMember({ cycle, members, pane }) {
     <div class="card flush"><div class="card-head"><div class="toolbar" style="flex:1"><div class="search">${icon('search', 16)}<input id="rq" type="search" placeholder="Find a member" value="${esc(R.q)}" aria-label="Find a member"></div></div>${csvBtn('csv')}</div><div id="list"></div></div>`;
   const rows = () => base.filter(r => !R.q || `${r.m.name} ${r.m.memberNo}`.toLowerCase().includes(R.q.toLowerCase()));
   const paint = () => {
-    const list = rows(); const p = paginate(list, R.page, 25); R.page = p.page;
+    const list = rows(); const p = paginate(list, R.page, pageSize(25)); R.page = p.page;
     pane.querySelector('#list').innerHTML = list.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable"><thead><tr><th>Member</th><th class="num">Contributed</th><th class="num">Withdrawn</th><th class="num">Net</th></tr></thead>
       <tbody>${p.rows.map(r => `<tr><td class="lead" data-label="Member"><span class="cell-main">${esc(r.m.name)}</span> <span class="cell-sub">${esc(r.m.memberNo)}</span></td><td class="num" data-label="Contributed">${money(r.c)}</td><td class="num" data-label="Withdrawn">${r.w ? money(r.w) : '—'}</td><td class="num" data-label="Net"><b>${money(r.net)}</b></td></tr>`).join('')}</tbody>
       <tfoot><tr><td>Total (${list.length} members)</td><td class="num">${money(list.reduce((s, r) => s + r.c, 0))}</td><td class="num">${money(list.reduce((s, r) => s + r.w, 0))}</td><td class="num">${money(list.reduce((s, r) => s + r.net, 0))}</td></tr></tfoot></table></div>${pagerHtml(p)}`

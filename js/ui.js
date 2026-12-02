@@ -159,6 +159,9 @@ export function segmented(name, options, value, extraClass = '') {
 
 /* ---------------- Pagination ---------------- */
 
+/** Rows per page: shorter lists on phones, where each row is a tall card. */
+export const pageSize = desktop => (window.matchMedia?.('(max-width:640px)').matches ? Math.min(10, desktop) : desktop);
+
 export function paginate(rows, page = 1, size = 25) {
   const total = rows.length;
   const pages = Math.max(1, Math.ceil(total / size));

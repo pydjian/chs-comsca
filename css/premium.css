@@ -252,6 +252,23 @@ td.num,th.num{font-feature-settings:'tnum'}
   .modal{animation:sheetUp .35s var(--ease)}
   .sheet-bar{bottom:calc(var(--bottom-h) + .5rem + env(safe-area-inset-bottom))}
 }
+/* Status badge rides in the card's top-right corner instead of taking a row of its own */
+@media (max-width:640px){
+  .rtable tr{position:relative}
+  .rtable td[data-label="Status"]{position:absolute;top:.8rem;right:1rem;left:auto;width:auto;padding:0}
+  .rtable td[data-label="Status"]::before{display:none}
+  .rtable td.lead{padding-right:5.5rem}
+  .rtable td.full{grid-column:1/-1}
+  .rtable td:not([data-label])::before{display:none}
+  .rtable td.full .hint{font-size:.82rem;line-height:1.45;color:var(--muted)}
+  /* Collections history: member name leads, then date / type / method / amount */
+  #hlist .rtable td:nth-child(2){order:-1;grid-column:1/-1;padding-right:0}
+  #hlist .rtable td:nth-child(2)::before{display:none}
+  #hlist .rtable td:nth-child(2) .cell-main{font-size:.95rem}
+  #hlist .rtable td:first-child{order:0;grid-column:auto;padding-right:0;font-size:.85rem;font-weight:600;color:var(--ink-2)}
+  /* odd tile out (e.g. the third integrity figure) spans the row */
+  .grid.g3>.kpi:last-child:nth-child(odd){grid-column:1/-1}
+}
 @keyframes sheetUp{from{transform:translateY(40px);opacity:0}}
 @media (max-width:980px){
   .page{padding-bottom:calc(var(--bottom-h) + 2rem + env(safe-area-inset-bottom))}
