@@ -5,7 +5,7 @@ import {
   esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, badgeForStatus, emptyState, fmtDate, alertBox,
   drawer, toCSV, download, pesosPlain, parsePesos, centsToInput, moneyField, initials, modal, toast,
 } from '../ui.js';
-import { memberStatement, getPolicy, buildSchedule, activeCycle, loanOutstanding, createLoan } from '../domain.js';
+import { memberStatement, getPolicy, buildSchedule, activeCycle, loanOutstanding, createLoan, mySocialFund } from '../domain.js';
 import { byIndex, get, uid } from '../db.js';
 import { today } from '../ledger.js';
 import { nextInstalment, loanOverdue, loanTotals } from '../queries.js';
@@ -19,8 +19,9 @@ export async function renderPortal(mount, ctx) {
       `<div class="card">${emptyState('Your sign-in is not linked to a member record yet. Please ask the treasurer to link it.', { title: 'Account not linked', ic: 'user' })}</div>`;
     return;
   }
-  const [stmt, policy, cycle, divs] = await Promise.all([
+  const [stmt, policy, cycle, divs, soc] = await Promise.all([
     memberStatement(user.memberId), getPolicy(), activeCycle(), byIndex('dividends', 'memberId', user.memberId),
+    mySocialFund().catch(() => null),      // null until the Social Fund migration has been run; the tab then explains instead of failing
   ]);
   const loans = [...stmt.loans].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const activeLoans = loans.filter(l => l.status === 'active');
@@ -37,6 +38,7 @@ export async function renderPortal(mount, ctx) {
     { id: 'overview', label: 'Overview', icon: 'dashboard' },
     { id: 'savings', label: 'Savings', icon: 'wallet', count: stmt.ledger.length },
     { id: 'loans', label: 'Loans', icon: 'landmark', count: loans.length || null },
+    { id: 'social', label: 'Social Fund', icon: 'gift', count: soc?.contributions.length || null },
     { id: 'statement', label: 'Statement', icon: 'file' },
   ];
 
@@ -103,6 +105,29 @@ export async function renderPortal(mount, ctx) {
     loans: `<div class="stack">${loanCards}</div>
       ${repayments.length ? `<div class="card flush"><div class="card-head"><h3>Repayments</h3></div><div class="tbl-wrap"><table class="rtable"><thead><tr><th>Date</th><th class="num">Paid</th><th class="num">Principal</th><th class="num">Interest</th><th class="num">Penalty</th></tr></thead><tbody>
         ${repayments.map(r => `<tr><td data-label="Date" class="lead">${fmtDate(r.date)}</td><td data-label="Paid" class="num">${money(r.amount)}</td><td data-label="Principal" class="num">${money(r.principalPaid)}</td><td data-label="Interest" class="num">${money(r.interestPaid)}</td><td data-label="Penalty" class="num">${r.penaltyPaid ? money(r.penaltyPaid) : '—'}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`,
+    social: !soc ? alertBox('info', 'The Social Fund is not available yet. Please check back soon.') : `
+      <section class="grid g4" aria-label="Social Fund">
+        ${kpi({ label: 'Fund balance', value: money(soc.fund), sub: 'Held for all members · never lent out', ic: 'gift' })}
+        ${kpi({ label: 'I paid this cycle', value: money(soc.myCycle), sub: cycle ? esc(cycle.name) : 'No active cycle', ic: 'arrowin' })}
+        ${kpi({ label: 'I paid in total', value: money(soc.myAll), sub: `${soc.contributions.length} contribution${soc.contributions.length === 1 ? '' : 's'}`, ic: 'wallet' })}
+        ${kpi({ label: 'My share if shared out today', value: soc.estimate == null ? '—' : '≈ ' + money(soc.estimate), sub: soc.estimate == null ? 'Shown while a cycle is running' : 'An estimate that changes as the fund changes', tone: 'info', ic: 'users' })}
+      </section>
+      <div class="card"><div class="card-head"><h3>How the Social Fund works</h3></div>
+        <ul class="plain" style="margin:0;padding-left:1.1rem;line-height:1.7">
+          <li>${policy.socialFundAmount ? `Every member gives <b>${money(policy.socialFundAmount)}</b> at each meeting.` : 'Members give a small fixed amount at each meeting.'} It is separate from your savings and is never lent out.</li>
+          <li>It is used for emergencies and shared needs, such as donations. Each use needs the approval of a <b>majority of all members</b>.</li>
+          <li>At the end of a cycle the members may share it out, in proportion to what each person paid in. Otherwise it carries over to the next cycle.</li></ul></div>
+      <div class="card flush"><div class="card-head"><h3>What I have paid</h3></div>${soc.contributions.length ? `<div class="tbl-wrap"><table class="rtable">
+        <thead><tr><th>Date</th><th>Paid by</th><th class="num">Amount</th></tr></thead><tbody>${soc.contributions.map(c => `<tr>
+          <td data-label="Date" class="lead">${fmtDate(c.date)}</td><td data-label="Paid by">${esc(c.method === 'cash' ? 'Cash' : (c.channel || 'Digital'))}${c.ref ? ` <span class="hint">· ${esc(c.ref)}</span>` : ''}</td>
+          <td data-label="Amount" class="num">${money(c.amount)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('Your Social Fund contributions will show up here.', { ic: 'gift' })}</div>
+      <div class="card flush"><div class="card-head"><h3>Where the fund was used</h3></div>${soc.spent.length ? `<div class="tbl-wrap"><table class="rtable">
+        <thead><tr><th>Date</th><th>What for</th><th class="num">Amount</th></tr></thead><tbody>${soc.spent.map(r => `<tr>
+          <td data-label="Date" class="lead">${fmtDate(String(r.paidAt).slice(0, 10))}</td><td data-label="What for">${esc(r.purpose)} <span class="hint">· ${r.kind === 'donation' ? 'Donation' : 'Expense'}</span></td>
+          <td data-label="Amount" class="num">${money(r.amount)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('Nothing has been paid out of the fund yet.', { ic: 'inbox' })}</div>
+      ${soc.shares.length ? `<div class="card flush"><div class="card-head"><h3>Shares I received</h3></div><div class="tbl-wrap"><table class="rtable">
+        <thead><tr><th>Date</th><th class="num">I had paid in</th><th class="num">My share</th></tr></thead><tbody>${soc.shares.map(s => `<tr>
+          <td data-label="Date" class="lead">${fmtDate(String(s.paidAt).slice(0, 10))}</td><td data-label="Paid in" class="num">${money(s.contributed)}</td><td data-label="Share" class="num"><b>${money(s.share)}</b></td></tr>`).join('')}</tbody></table></div></div>` : ''}`,
     statement: `
       <div class="card">
         <div class="print-only" style="margin-bottom:1rem"><h2>${esc(policy.orgName)}</h2><p>Member statement · generated ${fmtDate(today())}</p></div>

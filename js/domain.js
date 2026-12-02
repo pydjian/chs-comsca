@@ -187,6 +187,20 @@ export async function recordSocialVote(id, { yes, no, note }) { const r = await 
 export async function paySocialRequest(id, { method, reference }) { await rpc('rpc_pay_social_request', { p_id: id, p_method: method, p_reference: reference || null }); refreshSocial(); }
 export async function socialShareOut(cycleId, method) { const r = await rpc('rpc_social_shareout', { p_cycle: cycleId, p_method: method }); refreshSocial(); return r; }
 
+/** The signed-in member's own view of the Social Fund (rows are limited to them by the database; totals come from one small RPC). */
+export async function mySocialFund() {
+  const memberId = session()?.memberId;
+  const [sum, mine, shares, cycle] = await Promise.all([rpc('rpc_my_social_summary'), listSocialContributions({ memberId }), all('socialShares'), activeCycle()]);
+  const fund = Number(sum.fund) || 0, cycleTotal = Number(sum.cycle_total) || 0;
+  const myCycle = cycle ? mine.filter(c => c.cycleId === cycle.id).reduce((s, c) => s + c.amount, 0) : 0;
+  return {
+    fund, cycleTotal, myCycle, myAll: mine.reduce((s, c) => s + c.amount, 0), contributions: mine,
+    spent: (sum.spent || []).map(r => ({ kind: r.kind, purpose: r.purpose, amount: Number(r.amount), paidAt: r.paid_at })),
+    shares: shares.filter(s => s.memberId === memberId).sort((a, b) => b.paidAt.localeCompare(a.paidAt)),
+    estimate: cycleTotal > 0 ? Math.floor(fund * myCycle / cycleTotal) : null,
+  };
+}
+
 export async function payDividend(id, { method = 'cash' } = {}) { await rpc('rpc_pay_dividend', { p_id: id, p_method: method }); invalidate(); resetLedgerCache(); }
 
 /* ---------------- Dashboard ---------------- */
