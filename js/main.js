@@ -1,5 +1,6 @@
 /* Application shell: bootstrap, role-aware router, navigation, connectivity, auto-lock. */
 
+import { enhance } from './fx.js';
 import { esc, toast, h, icon, initials, modal, skeleton } from './ui.js';
 import { restoreSession, session, logout, can, touchSession, ROLES } from './auth.js';
 import { isSetupComplete, activeCycle } from './domain.js';
@@ -216,6 +217,7 @@ async function route() {
     await def.render(stage, ctx);
     if (token !== renderToken) return; // user navigated away mid-render
     view.replaceChildren(stage);
+    try { enhance(stage, path); } catch { /* decoration only */ }
     view.scrollTop = 0; window.scrollTo(0, 0);
     view.focus({ preventScroll: true });
   } catch (e) {

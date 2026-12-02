@@ -14,6 +14,7 @@ const REF_LABEL = {
   cycle_close: 'Cycle close', social: 'Social Fund', social_request: 'Social Fund spend', social_shareout: 'Social Fund share-out',
 };
 const TONE_ORDER = { danger: 0, warn: 1, info: 2 };
+const splitPct = (part, whole) => whole > 0 ? Math.max(0, Math.min(100, Math.round(part / whole * 1000) / 10)) : 0;
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 function greeting(name) {
@@ -150,13 +151,24 @@ export async function renderDashboard(mount, ctx) {
 
     <div class="card flush" id="queueCard">${queueCard(buildQueue({ user, cycle, f, integrity }))}</div>
 
-    <section aria-label="Key figures" class="grid g6">
-      ${kpi({ label: 'Funds held', value: money(stats.totalCash), sub: `Cash ${money(stats.cash)} · Digital ${money(stats.digital)}`, ic: 'wallet' })}
-      ${kpi({ label: 'Lendable funds', value: money(stats.lendable), sub: stats.dividendsPayable ? `Unpaid dividends still owed: ${money(stats.dividendsPayable)}` : 'Funds held minus the Social Fund', tone: 'gold', ic: 'landmark' })}
-      ${kpi({ label: 'Member savings', value: money(stats.savingsLiability), sub: `${plural(stats.activeMemberCount, 'active member')}`, ic: 'users' })}
-      ${kpi({ label: 'Loans receivable', value: money(stats.loansOutstanding), sub: `${stats.activeLoanCount} active${f.overdue.count ? ` · <b style="color:var(--danger)">${money(f.overdue.total)} overdue</b>` : ''}`, tone: f.overdue.count ? 'danger' : '', ic: 'landmark' })}
-      ${kpi({ label: 'Cycle net income', value: money(pl.net), sub: `Interest ${money(cycleIncome('4000'))} · Penalties ${money(cycleIncome('4200'))}`, ic: 'trend', tone: 'info' })}
-      ${kpi({ label: 'Social Fund', value: money(stats.socialFund), sub: can('social.view') ? `<a href="#/social">${f.social.toVote + f.social.toPay ? plural(f.social.toVote + f.social.toPay, 'open request') : 'Kept apart, not lendable'}</a>` : 'Kept apart, not lendable', ic: 'gift' })}
+    <section aria-label="Key figures" class="kpi-band">
+      <div class="hero">
+        <div class="hero-label">Funds held</div>
+        <div class="hero-num">${money(stats.totalCash)}</div>
+        <div class="hero-split" role="img" aria-label="Lendable ${money(stats.lendable)}, set aside in the Social Fund ${money(stats.socialFund)}">
+          <i class="lend" style="width:${splitPct(stats.lendable, stats.totalCash)}%"></i><i class="set" style="width:${splitPct(Math.min(stats.socialFund, stats.totalCash), stats.totalCash)}%"></i></div>
+        <div class="hero-legend">
+          <span><i class="d lend"></i>Lendable <b>${money(stats.lendable)}</b></span>
+          <span><i class="d set"></i>Social Fund <b>${money(stats.socialFund)}</b></span>
+        </div>
+        <div class="hero-foot">Cash <b>${money(stats.cash)}</b> · Digital <b>${money(stats.digital)}</b>${stats.dividendsPayable ? ` · Unpaid dividends <b>${money(stats.dividendsPayable)}</b>` : ''}</div>
+      </div>
+      <div class="tiles">
+        ${kpi({ label: 'Member savings', value: money(stats.savingsLiability), sub: `${plural(stats.activeMemberCount, 'active member')}`, ic: 'users' })}
+        ${kpi({ label: 'Loans receivable', value: money(stats.loansOutstanding), sub: `${stats.activeLoanCount} active${f.overdue.count ? ` · <b style="color:var(--danger)">${money(f.overdue.total)} overdue</b>` : ''}`, tone: f.overdue.count ? 'danger' : 'gold', ic: 'landmark' })}
+        ${kpi({ label: 'Cycle net income', value: money(pl.net), sub: `Interest ${money(cycleIncome('4000'))} · Penalties ${money(cycleIncome('4200'))}`, ic: 'trend', tone: 'info' })}
+        ${kpi({ label: 'Social Fund', value: money(stats.socialFund), sub: can('social.view') ? `<a href="#/social">${f.social.toVote + f.social.toPay ? plural(f.social.toVote + f.social.toPay, 'open request') : 'Kept apart, not lendable'}</a>` : 'Kept apart, not lendable', ic: 'gift' })}
+      </div>
     </section>
 
     <div class="split">
