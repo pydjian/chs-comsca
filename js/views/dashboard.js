@@ -24,7 +24,7 @@ function greeting(name) {
 }
 
 /** The work queue for this role. Pure: facts in, rows out. */
-function buildQueue({ user, cycle, f, integrity }) {
+export function buildQueue({ user, cycle, f, integrity }) {
   const c = f.counts, q = [];
   const add = (tone, ic, t, s, href) => q.push({ tone, ic, t, s, href });
 

@@ -1,7 +1,7 @@
 /* Service worker: caches the app shell (HTML/CSS/JS) so it loads fast. It never touches data — all records come live from Supabase
    (cross-origin requests are ignored below). */
 
-const CACHE = 'comsca-chs-v21';
+const CACHE = 'comsca-chs-v22';
 const FONTS = 'comsca-fonts-v1';
 const PRECACHE = [
   './',
@@ -16,6 +16,9 @@ const PRECACHE = [
   './icons/favicon-32.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './js/notify.js',
+  './js/statement.js',
+  './js/importer.js',
   './icons/logo.png',
   './icons/logo-flat.png',
   './icons/favicon-16.png',
@@ -93,4 +96,14 @@ self.addEventListener('fetch', event => {
         .catch(() => caches.match('./index.html')); // SPA offline fallback
     })
   );
+});
+/* Tapping a device alert opens (or focuses) the app at the relevant screen. */
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const href = (event.notification.data && event.notification.data.href) || '#/';
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const w of wins) { if ('focus' in w) { await w.focus(); w.postMessage({ type: 'goto', href }); return; } }
+    await self.clients.openWindow(new URL('./' + href, self.registration.scope).href);
+  })());
 });

@@ -93,3 +93,9 @@ staff accounts, use strong passwords, and keep downloaded exports secure. Supaba
 * Reversals are blocked once a cycle is closed (its books are final); correct later periods in the new cycle.
 * A payment can only be reversed if it is the most recent one on that loan.
 * The app needs an internet connection (that is the point of the online edition).
+
+## Notifications, statements and bulk import
+
+- **Bell (top bar):** a list of what needs you. Staff see the same queue as the dashboard; members see their own loan and dividend reminders. "Device alerts" shows a notice for urgent items while the app is open or installed. Phone-locked or app-closed push is **not** included: it needs a server component (a Supabase Edge Function on a schedule plus Web Push keys).
+- **Statements:** Members → a member → Statement (and My Account → Statement → Full statement). Print or save as PDF. The verification code is a checksum of the figures; it matches only if the records are unchanged.
+- **Collections → Import & export:** paste or upload a CSV (`member_no, amount, date, method, reference, social_fund`), review the preview, then post. The same tab downloads a payroll deduction list for any month.

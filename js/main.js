@@ -1,6 +1,7 @@
 /* Application shell: bootstrap, role-aware router, navigation, connectivity, auto-lock. */
 
 import { installState, manualSteps, promptInstall, onInstallChange, nudgeAllowed, snoozeNudge } from './pwa.js';
+import * as notify from './notify.js';
 import { enhance } from './fx.js';
 import { esc, toast, h, icon, initials, modal, skeleton } from './ui.js';
 import { restoreSession, session, logout, can, touchSession, ROLES } from './auth.js';
@@ -106,6 +107,7 @@ function buildShell() {
         <header class="topbar">
           <div class="brand-m"><img class="mark" src="icons/logo-128.png" alt="" width="30" height="30">CoMSCA</div>
           <div class="spacer"></div>
+          <button type="button" class="icon-btn bell" id="bellBtn" aria-label="Notifications" title="Notifications">${icon('bell', 20)}<span class="bell-dot" id="bellDot" hidden></span></button>
           <button type="button" class="pill install-pill" id="installPill" hidden>${icon('download', 14)}<span class="ip-t">Install app</span></button>
           <span id="conn" class="pill" role="status"></span>
           <span id="cyclePill"></span>
@@ -117,6 +119,7 @@ function buildShell() {
   document.getElementById('signOut').addEventListener('click', signOut);
   initSidebar();
   initInstallUI();
+  initBell();
   document.getElementById('changePw').addEventListener('click', openChangePassword);
   paintConnectivity();
   refreshShell();
@@ -157,9 +160,10 @@ async function refreshShell() {
     const canCycle = can('cycle.manage');
     pill.innerHTML = cycle
       ? `<a class="pill hide-m" ${canCycle ? 'href="#/settings?tab=cycles"' : ''}>${icon('calendar', 14)}${esc(cycle.name)}</a>`
-      : `<a class="pill warn" ${canCycle ? 'href="#/settings?tab=cycles"' : ''}>${icon('warn', 14)}No active cycle</a>`;
+      : `<a class="pill warn" ${canCycle ? 'href="#/settings?tab=cycles"' : ''}>${icon('warn', 14)}<span class="t-full">No active cycle</span><span class="t-short">No cycle</span></a>`;
   }
   markActive();
+  refreshBell();
 }
 
 function openMore(rest) {
@@ -356,3 +360,55 @@ boot().catch(err => {
   console.error(err);
   app.innerHTML = `<div class="boot"><p class="err">Failed to start: ${esc(err.message)}</p><button class="btn primary" onclick="location.reload()">Reload</button></div>`;
 });
+
+
+/* ---------------- Notification centre ---------------- */
+
+let bellItems = [];
+
+async function refreshBell() {
+  const user = session(); if (!user) return;
+  try { bellItems = await notify.loadNotifications(user); } catch { return; }      // a failed lookup leaves the old list; never blocks the app
+  const dot = document.getElementById('bellDot'), btn = document.getElementById('bellBtn');
+  if (!dot || !btn) return;
+  const n = notify.unreadOf(bellItems).length;
+  dot.hidden = n === 0; dot.textContent = n > 9 ? '9+' : String(n);
+  btn.setAttribute('aria-label', n ? `Notifications, ${n} new` : 'Notifications');
+  notify.deviceAlert(bellItems);
+}
+
+function initBell() {
+  document.getElementById('bellBtn').addEventListener('click', openBell);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshBell(); });
+  navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.type === 'goto') location.hash = String(e.data.href || '#/').replace(/^[^#]*/, ''); });
+}
+
+async function openBell() {
+  await refreshBell();
+  const items = bellItems, fresh = new Set(notify.unreadOf(items).map(i => i.id));
+  notify.markAllSeen(items);
+  const dot = document.getElementById('bellDot'); if (dot) dot.hidden = true;
+  const list = items.length ? `<ul class="queue notif">${items.map(i => {
+    const inner = `<span class="qi ${i.tone}">${icon(i.ic, 18)}</span><span class="qt"><b>${esc(i.title)}${fresh.has(i.id) ? ' <span class="badge info">New</span>' : ''}</b><span>${esc(i.text)}</span></span>${i.href ? `<span class="go">${icon('right', 18)}</span>` : ''}`;
+    return `<li>${i.href ? `<a href="${i.href}" data-go>${inner}</a>` : `<div class="qrow">${inner}</div>`}</li>`; }).join('')}</ul>`
+    : `<div class="empty"><p><b>You’re all caught up.</b></p><p class="hint">Reminders and approvals will appear here.</p></div>`;
+  const supported = notify.alertsSupported();
+  const on = notify.alertsOn();
+  await modal({
+    title: 'Notifications', size: 'sm', subtitle: items.length ? `${items.length} item${items.length === 1 ? '' : 's'}` : '',
+    body: `${list}
+      ${supported ? `<div class="notif-alerts"><div><b>Device alerts</b><span class="hint">${on ? 'On. You get a notice for urgent items while the app is open or installed.' : 'Get a notice on this device for urgent items. Works while the app is open or installed.'}</span></div>
+        <button type="button" class="btn sm ${on ? '' : 'primary'}" id="alertToggle">${on ? 'Turn off' : 'Turn on'}</button></div>` : ''}`,
+    onOpen: api => {
+      api.root.querySelectorAll('[data-go]').forEach(a => a.addEventListener('click', () => api.root.querySelector('[data-close]')?.click()));
+      api.root.querySelector('#alertToggle')?.addEventListener('click', async e => {
+        try {
+          if (on) { notify.disableAlerts(); toast('Device alerts are off.', 'info'); }
+          else { await notify.enableAlerts(); toast('Device alerts are on.', 'success'); notify.deviceAlert(bellItems); }
+          api.root.querySelector('[data-close]')?.click();
+        } catch (err) { toast(err.message, 'error'); }
+      });
+    },
+    actions: [{ label: 'Close' }],
+  });
+}

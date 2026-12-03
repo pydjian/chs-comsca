@@ -1,0 +1,81 @@
+/* Notification centre: one list of "what needs you" for every role, plus optional device alerts.
+   - Staff see the same work queue as the dashboard (shared buildQueue), so the bell and the dashboard never disagree.
+   - Members see their own loans and dividends only.
+   Device alerts use the browser Notification API and fire while the app is open or installed and running.
+   True background push (phone locked, app closed) needs a server component; see README. */
+
+import { can } from './auth.js';
+import { today } from './ledger.js';
+import { byIndex } from './db.js';
+import { activeCycle, memberStatement } from './domain.js';
+import { attentionFacts, nextInstalment, loanOverdue } from './queries.js';
+import { buildQueue } from './views/dashboard.js';
+import { money, fmtDate } from './ui.js';
+
+const SEEN_KEY = 'comsca.notify.seen.v1', ALERT_KEY = 'comsca.notify.alerts.v1', SENT_KEY = 'comsca.notify.sent.v1';
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k) ?? 'null') ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage blocked: bell still works, just forgets */ } },
+};
+const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+const daysTo = d => Math.round((new Date(d + 'T00:00:00') - new Date(today() + 'T00:00:00')) / 86400000);
+
+/** Pure: a member's own facts in, notifications out. */
+export function memberNotifications({ loans, dividends, t = today() }) {
+  const out = []; const add = (tone, ic, title, text, href) => out.push({ tone, ic, title, text, href, id: `m:${slug(title)}` });
+  for (const l of loans) {
+    if (l.status === 'approved') add('ok', 'landmark', 'Your loan was approved', `${money(l.principal)}. The treasurer will release the funds.`, '#/portal');
+    if (l.status === 'pending') add('info', 'clock', 'Loan request under review', `${money(l.principal)} is waiting for an administrator.`, '#/portal');
+    if (l.status !== 'active') continue;
+    const od = loanOverdue(l), nx = nextInstalment(l);
+    if (od.count) add('danger', 'warn', 'Overdue loan payment', `${money(od.amount)} is past the grace period (${od.days} day${od.days === 1 ? '' : 's'}). Please see the treasurer.`, '#/portal');
+    else if (nx) {
+      const d = daysTo(nx.dueDate);
+      if (d >= 0 && d <= 7) add('warn', 'calendar', d === 0 ? 'Loan payment due today' : `Loan payment due in ${d} day${d === 1 ? '' : 's'}`, `${money(nx.owed)} on ${fmtDate(nx.dueDate)}.`, '#/portal');
+    }
+  }
+  const unpaid = dividends.filter(d => !d.paidAt && d.share > 0);
+  if (unpaid.length) add('ok', 'gift', 'Dividend ready', `${money(unpaid.reduce((s, d) => s + d.share, 0))} is waiting to be paid out to you.`, '#/portal');
+  return out;
+}
+
+export async function loadNotifications(user) {
+  if (!user) return [];
+  if (user.role === 'member') {
+    if (!user.memberId) return [];
+    const [stmt, dividends] = await Promise.all([memberStatement(user.memberId), byIndex('dividends', 'memberId', user.memberId).catch(() => [])]);
+    return memberNotifications({ loans: stmt.loans, dividends });
+  }
+  const [cycle, f] = await Promise.all([activeCycle(), attentionFacts(user.id)]);
+  return buildQueue({ user, cycle, f, integrity: null }).map(i => ({ tone: i.tone, ic: i.ic, title: i.t, text: i.s, href: i.href, id: `s:${slug(i.t.replace(/\d[\d,.]*/g, '#'))}` }));
+}
+
+/* Unread = ids the person has not opened the panel on yet. Resets when an item disappears and later returns. */
+export function unreadOf(items) { const seen = new Set(store.get(SEEN_KEY, [])); return items.filter(i => !seen.has(i.id)); }
+export function markAllSeen(items) { store.set(SEEN_KEY, items.map(i => i.id)); }
+
+/* ---------------- Device alerts ---------------- */
+export const alertsSupported = () => typeof Notification !== 'undefined';
+export const alertsOn = () => alertsSupported() && Notification.permission === 'granted' && store.get(ALERT_KEY, false) === true;
+export async function enableAlerts() {
+  if (!alertsSupported()) throw new Error('This browser does not support device notifications.');
+  const p = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+  if (p !== 'granted') throw new Error('Notifications are blocked. Allow them in your browser or phone settings, then try again.');
+  store.set(ALERT_KEY, true);
+}
+export const disableAlerts = () => store.set(ALERT_KEY, false);
+
+/** Show each urgent/warning item at most once per day. Nothing is sent to any server. */
+export async function deviceAlert(items) {
+  if (!alertsOn()) return 0;
+  const day = today(); const sent = store.get(SENT_KEY, {});
+  const fresh = items.filter(i => (i.tone === 'danger' || i.tone === 'warn') && sent[i.id] !== day).slice(0, 3);
+  if (!fresh.length) return 0;
+  const reg = await navigator.serviceWorker?.getRegistration?.().catch(() => null);
+  for (const i of fresh) {
+    const opts = { body: i.text, icon: 'icons/icon-192.png', badge: 'icons/favicon-32.png', tag: i.id, data: { href: i.href || '#/' } };
+    try { reg ? await reg.showNotification(i.title, opts) : new Notification(i.title, opts); sent[i.id] = day; } catch { /* a blocked or failed alert never breaks the app */ }
+  }
+  store.set(SENT_KEY, Object.fromEntries(Object.entries(sent).filter(([, v]) => v === day)));
+  return fresh.length;
+}

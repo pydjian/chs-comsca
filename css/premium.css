@@ -333,3 +333,41 @@ html{-webkit-tap-highlight-color:transparent}
 }
 
 .page{scroll-padding-bottom:7rem}
+
+/* ---------- Notification bell ---------- */
+.bell{position:relative;flex:none;width:36px;height:36px;display:grid;place-items:center;border-radius:50%;color:var(--ink,#16302a);background:#fff;border:1px solid var(--line,#e3e8e2);box-shadow:0 1px 2px #0a3d2f14;transition:transform .15s,box-shadow .15s}
+.bell:hover{transform:translateY(-1px);box-shadow:0 6px 14px -8px #0a3d2f66}
+.bell-dot{position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:#c0392b;color:#fff;font:700 .66rem/17px var(--sans,Inter,system-ui);text-align:center;box-shadow:0 0 0 2px #fff;box-sizing:border-box}
+.queue.notif{margin:0 0 .8rem}
+.notif-alerts{display:flex;gap:.8rem;align-items:center;justify-content:space-between;border:1px solid var(--line,#e3e8e2);border-radius:12px;padding:.7rem .85rem;background:#f7f9f6}
+.notif-alerts>div{display:grid;gap:.15rem;min-width:0}
+.notif-alerts .hint{font-size:.8rem;line-height:1.35}
+@media print{.bell{display:none!important}}
+
+/* ---------- Member statement ---------- */
+.statement{display:grid;gap:1rem}
+.st-head{display:flex;justify-content:space-between;gap:1rem;align-items:flex-start;border-bottom:2px solid var(--gold,#c9a24b);padding-bottom:.8rem}
+.st-org h2{font-family:var(--serif);margin:0;font-size:1.25rem}.st-org p{margin:.2rem 0 0;color:var(--muted)}
+.st-code{text-align:right;display:grid;gap:.15rem}.st-code span{font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.st-code code{font-weight:700;letter-spacing:.06em;background:#f4efe0;border-radius:6px;padding:.2rem .5rem}
+.st-member{display:flex;gap:.8rem;align-items:center}.st-member h3{margin:0}
+.st-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem;margin:0}
+.st-kpis>div{border:1px solid var(--line,#e3e8e2);border-radius:10px;padding:.6rem .7rem;background:#fafbf9}
+.st-kpis dt{font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}.st-kpis dd{margin:.2rem 0 0;font-weight:700;font-family:var(--serif);font-size:1.1rem}
+.statement h4{margin:.4rem 0 0;font-size:.8rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+@media (max-width:640px){.st-kpis{grid-template-columns:1fr 1fr}.st-head{flex-direction:column}.st-code{text-align:left}}
+@media print{.st-code code{background:none;border:1px solid #999}.st-kpis>div{background:#fff}.statement .avatar{display:none}}
+@media (max-width:640px){
+  .bell{width:34px;height:34px}
+  .topbar{gap:.4rem}
+  .topbar #cyclePill .pill{max-width:6.6rem}
+  .topbar #conn{padding-inline:.55rem}
+}
+@media (max-width:380px){.topbar #cyclePill{display:none}}
+@media (max-width:640px){
+  .topbar #conn{font-size:0;gap:0;padding:0;width:30px;height:30px;justify-content:center;flex:none}   /* status dot only; the text stays for screen readers */
+  .topbar #conn .dot{width:10px;height:10px;margin:0}
+  .topbar #cyclePill{min-width:0;flex:0 1 auto}
+}
+.t-short{display:none}
+@media (max-width:640px){.t-full{display:none}.t-short{display:inline}.topbar #cyclePill .pill{max-width:none}}

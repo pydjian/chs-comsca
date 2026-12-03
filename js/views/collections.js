@@ -9,7 +9,8 @@ import {
 } from '../ui.js';
 import { getPolicy, activeCycle, listMembers, listSavings, recordContribution, recordWithdrawal, listSocialContributions, recordSocialContribution } from '../domain.js';
 import { today } from '../ledger.js';
-import { uid } from '../db.js';
+import { uid, all } from '../db.js';
+import { validateImport, importTemplate, payrollRows } from '../importer.js';
 import { can } from '../auth.js';
 import { listExpenses, recordExpense, decideExpense, reverseExpense, reverseSavings } from '../domain.js';
 import { memberSummaries, blankSummary } from '../queries.js';
@@ -51,12 +52,13 @@ export async function renderCollections(mount, ctx) {
   const memberOf = new Map(allMembers.map(m => [m.id, m]));
 
   if (ctx.params.get('member')) { state.tab = 'entry'; state.entryMember = ctx.params.get('member'); ctx.params.delete('member'); history.replaceState(null, '', '#/collections'); }
-  { const want = ctx.params.get('tab'); if (want && ['sheet', 'entry', 'expenses', 'history'].includes(want)) { state.tab = want; ctx.params.delete('tab'); } }
+  { const want = ctx.params.get('tab'); if (want && ['sheet', 'entry', 'import', 'expenses', 'history'].includes(want)) { state.tab = want; ctx.params.delete('tab'); } }
   if (!cycle && state.tab !== 'history' && state.tab !== 'expenses') state.tab = 'history';
 
   const tabs = [
     { id: 'sheet', label: 'Meeting collection', icon: 'users' },
     { id: 'entry', label: 'Single entry', icon: 'plus' },
+    ...(can('tx.post') ? [{ id: 'import', label: 'Import & export', icon: 'upload' }] : []),
     { id: 'expenses', label: 'Expenses', icon: 'banknote', count: expenses.filter(x => x.status === 'pending').length || null },
     { id: 'history', label: 'History', icon: 'history', count: savings.length || null },
   ];
@@ -72,6 +74,7 @@ export async function renderCollections(mount, ctx) {
   const ctxx = { user, policy, cycle, members, memberOf, sum, savings, social, expenses, ctx, mount };
   if (state.tab === 'sheet' && cycle) paintSheet(pane, ctxx);
   else if (state.tab === 'entry' && cycle) paintEntry(pane, ctxx);
+  else if (state.tab === 'import' && cycle && can('tx.post')) paintImport(pane, ctxx);
   else if (state.tab === 'expenses') paintExpenses(pane, ctxx);
   else paintHistory(pane, ctxx);
 }
@@ -275,6 +278,106 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, social, 
     });
     renderCollections(mount, ctx);
   }
+}
+
+/* ====================================================================
+   Import & export: spreadsheet import, payroll deduction list
+   ==================================================================== */
+
+const IMP_BADGE = { ok: ['ok', 'Ready'], dup: ['warn', 'Skipped'], error: ['danger', 'Fix'] };
+
+function paintImport(pane, { policy, cycle, members, savings, ctx, mount }) {
+  const month = today().slice(0, 7);
+  let result = null;
+  pane.innerHTML = `
+    <div class="card stack">
+      <div class="card-head"><h3>Import contributions from a spreadsheet</h3></div>
+      <p class="hint">Paste rows or choose a CSV file with these columns: <code>member_no, amount, date, method, reference, social_fund</code>. Only <b>member_no</b> and <b>amount</b> are required. Leave <b>method</b> empty for cash; use ${esc((policy.digitalMethods || []).join(', '))} for digital. Nothing is saved until you review the preview and post it.</p>
+      <div class="grid g2">
+        <label>Default date<input type="date" id="impDate" value="${today()}" max="${today()}"><span class="hint">Used for rows without a date.</span></label>
+        <label>CSV file<input type="file" id="impFile" accept=".csv,.tsv,.txt,text/csv"></label>
+      </div>
+      <label>Or paste rows<textarea id="impText" rows="5" spellcheck="false" placeholder="M-001,500.00,2026-12-03,cash&#10;M-002,1000.00,2026-12-03,GCash,GC123456"></textarea></label>
+      <div class="row"><button class="btn primary" id="impPreview">${icon('eye', 16)}Preview</button><button class="btn" id="impTpl">${icon('download', 16)}Download template</button></div>
+      <div id="impOut"></div>
+    </div>
+    <div class="card stack">
+      <div class="card-head"><h3>Payroll deduction list</h3></div>
+      <p class="hint">A per-member list for the disbursing officer: each active member’s usual contribution (their last one, or the minimum), the Social Fund amount, and any loan instalments due up to the end of the month, including overdue ones.</p>
+      <div class="row"><label style="max-width:200px">Month<input type="month" id="pyMonth" value="${month}"></label><div class="spacer"></div>
+        <button class="btn primary" id="pyDl">${icon('download', 16)}Download CSV</button></div>
+      <div id="pyOut"></div>
+    </div>`;
+  const $ = sel => pane.querySelector(sel);
+
+  /* ----- import ----- */
+  const readFile = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(new Error('Could not read that file.')); r.readAsText(f); });
+  $('#impFile').addEventListener('change', async e => { const f = e.target.files[0]; if (f) { try { $('#impText').value = await readFile(f); preview(); } catch (err) { toast(err.message, 'error'); } } });
+  $('#impTpl').addEventListener('click', () => download('contributions-template.csv', importTemplate(), 'text/csv'));
+  $('#impPreview').addEventListener('click', preview);
+
+  function preview() {
+    const text = $('#impText').value;
+    if (!text.trim()) { $('#impOut').innerHTML = alertBox('warn', 'Paste some rows or choose a file first.'); return; }
+    result = validateImport(text, { members, savings, policy, today: today(), defaultDate: $('#impDate').value || today() });
+    const rows = result.rows, ok = rows.filter(r => r.status === 'ok'), dup = rows.filter(r => r.status === 'dup'), bad = rows.filter(r => r.status === 'error');
+    const total = ok.reduce((s, r) => s + r.cents + r.socCents, 0);
+    if (!rows.length) { $('#impOut').innerHTML = alertBox('warn', 'No data rows found.'); return; }
+    $('#impOut').innerHTML = `
+      <div class="row" style="gap:.5rem;flex-wrap:wrap"><span class="badge ok">${ok.length} ready · ${money(total)}</span>${dup.length ? `<span class="badge warn">${dup.length} skipped</span>` : ''}${bad.length ? `<span class="badge danger">${bad.length} to fix</span>` : ''}</div>
+      ${bad.length ? alertBox('warn', 'Rows marked <b>Fix</b> are left out. You can correct them in the box above and preview again, or post the ready rows now.') : ''}
+      <div class="tbl-wrap"><table><thead><tr><th>#</th><th>Member</th><th class="num">Savings</th><th class="num">Social</th><th>Date</th><th>Method</th><th>Result</th></tr></thead><tbody>
+        ${rows.map(r => `<tr><td>${r.line}</td><td>${r.member ? `${esc(r.member.name)} <span class="hint">${esc(r.member.memberNo)}</span>` : esc(r.memberNo || '—')}</td>
+          <td class="num">${r.cents ? money(r.cents) : '—'}</td><td class="num">${r.socCents ? money(r.socCents) : '—'}</td><td>${r.date ? fmtDate(r.date) : '—'}</td>
+          <td>${esc(r.method === 'digital' ? (r.channel || 'Digital') : r.method === 'cash' ? 'Cash' : '—')}</td>
+          <td><span class="badge ${IMP_BADGE[r.status][0]}">${IMP_BADGE[r.status][1]}</span>${r.msg ? ` <span class="hint">${esc(r.msg)}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn primary" id="impPost" ${ok.length ? '' : 'disabled'}>${icon('check', 16)}Post ${ok.length} ready row${ok.length === 1 ? '' : 's'}</button></div>`;
+    $('#impPost')?.addEventListener('click', () => post(ok));
+  }
+
+  async function post(ok) {
+    const total = ok.reduce((s, r) => s + r.cents + r.socCents, 0);
+    if (!await confirmDialog(`Post ${ok.length} row${ok.length === 1 ? '' : 's'} totalling ${money(total)}?`, { title: 'Post imported collections', confirmLabel: 'Post', detail: 'Each row becomes a normal ledger entry in the audit trail. You can reverse a mistaken one from History.' })) return;
+    const btn = $('#impPost'); btn.disabled = true;
+    const runId = uid(), done = [], failed = [];
+    for (const [i, r] of ok.entries()) {
+      btn.innerHTML = `<span class="spinner"></span>Posting ${i + 1} of ${ok.length}…`;
+      const base = { memberId: r.member.id, method: r.method, channel: r.channel, ref: r.ref, date: r.date, note: r.note };
+      let sav = 0, soc = 0;
+      try { if (r.cents) { await recordContribution({ ...base, amount: r.cents, key: `${runId}:${r.line}` }); sav = r.cents; } }
+      catch (e) { failed.push(`Line ${r.line} (${r.member.name}) savings: ${e.message}`); }
+      try { if (r.socCents) { await recordSocialContribution({ ...base, amount: r.socCents, key: `${runId}:s:${r.line}` }); soc = r.socCents; } }
+      catch (e) { failed.push(`Line ${r.line} (${r.member.name}) Social Fund: ${e.message}`); }
+      if (sav || soc) done.push(r);
+    }
+    await ctx.refreshShell();
+    await modal({ title: failed.length ? 'Import partly posted' : 'Import posted', size: 'sm',
+      subtitle: `${done.length} of ${ok.length} row${ok.length === 1 ? '' : 's'} recorded`,
+      body: failed.length ? alertBox('danger', `<b>${failed.length} problem${failed.length === 1 ? '' : 's'}:</b><ul style="margin:.4rem 0 0 1rem;padding:0">${failed.map(f => `<li>${esc(f)}</li>`).join('')}</ul>`) : alertBox('ok', 'Everything was recorded and balanced in the ledger.'),
+      actions: [{ label: 'Done', kind: 'primary' }] });
+    renderCollections(mount, ctx);
+  }
+
+  /* ----- payroll deduction list ----- */
+  let loansCache = null;
+  async function payroll() {
+    loansCache ||= await all('loans');
+    return payrollRows({ members, savings: await listSavings({}), loans: loansCache, policy, month: $('#pyMonth').value || month });
+  }
+  async function paintPay() {
+    const rows = await payroll(); const t = k => rows.reduce((s, r) => s + r[k], 0);
+    $('#pyOut').innerHTML = rows.length ? `<dl class="kv"><dt>Members</dt><dd>${rows.length}</dd><dt>Savings</dt><dd>${money(t('savings'))}</dd><dt>Social Fund</dt><dd>${money(t('social'))}</dd><dt>Loan instalments</dt><dd>${money(t('loan'))}</dd><dt class="total">Total to deduct</dt><dd class="total">${money(t('total'))}</dd></dl>` : '<p class="hint">No active members.</p>';
+  }
+  $('#pyMonth').addEventListener('change', paintPay);
+  $('#pyDl').addEventListener('click', async () => {
+    const rows = await payroll(); const t = k => rows.reduce((s, r) => s + r[k], 0);
+    const body = [...rows, { memberNo: '', name: 'TOTAL', savings: t('savings'), social: t('social'), loan: t('loan'), total: t('total') }];
+    download(`deductions-${$('#pyMonth').value || month}.csv`, toCSV(body, [
+      { label: 'Member No', value: r => r.memberNo }, { label: 'Name', value: r => r.name }, { label: 'Savings', value: r => pesosPlain(r.savings) },
+      { label: 'Social Fund', value: r => pesosPlain(r.social) }, { label: 'Loan instalments', value: r => pesosPlain(r.loan) }, { label: 'Total', value: r => pesosPlain(r.total) },
+    ]), 'text/csv');
+  });
+  paintPay();
 }
 
 /* ====================================================================

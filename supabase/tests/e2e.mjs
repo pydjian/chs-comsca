@@ -91,6 +91,7 @@ await new Promise(r => server.listen(8741, r)); const BASE = 'http://localhost:8
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 }, serviceWorkers: 'block' });
 const p = await ctx.newPage(); const errs = [];
+{ const shot = p.screenshot.bind(p); p.screenshot = async o => { await p.waitForTimeout(1300); return shot(o); }; }   // let entrance animations settle
 p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); }); p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
 for (const n of Object.keys(api)) await p.exposeFunction('__' + n, (...a) => serial(() => api[n](...a)));
 await p.route('**/js/config.js', r => r.fulfill({ contentType: 'text/javascript', body: `export const SUPABASE_URL='http://mock.local'; export const SUPABASE_ANON_KEY='anon'; export const USERNAME_DOMAIN='comsca.app';` }));
@@ -144,10 +145,10 @@ check('loan seeded, released and fully repaid', (await q1(`select status from lo
 console.log('\nMember self-service loan request');
 await login('m001', 'maria member pass');
 check('member nav is My Account only', (await navs()) === 'My Account', await navs());
-await p.click('[data-tab=overview]').catch(() => {}); await p.waitForSelector('#reqLoan'); await p.screenshot({ path: OUT + '03-portal.png', fullPage: true });
-await p.click('#reqLoan'); await p.waitForSelector('.modal'); await p.fill('.modal [name=amount]', '1,000.00'); await p.fill('.modal [name=term]', '6'); await p.fill('.modal [name=purpose]', 'Tuition');
-await p.screenshot({ path: OUT + '04-request.png' }); await p.click('.modal .btn.primary'); await p.waitForTimeout(800); 
-const req = await until(`select status, requested_by_member rbm, principal, rate_pct from loans where purpose='Tuition'`);
+await p.click('[data-tab=overview]').catch(() => {}); await p.waitForSelector('#reqLoan', { timeout: 20000 }); await p.screenshot({ path: OUT + '03-portal.png', fullPage: true });
+await p.click('#reqLoan'); await p.waitForSelector('.modal'); await p.waitForFunction(() => document.activeElement?.closest('.modal')); /* the dialog focuses its first field after 30ms */ await p.fill('.modal [name=amount]', '1,000.00'); await p.fill('.modal [name=term]', '6'); await p.fill('.modal [name=purpose]', 'Tuition');
+await p.screenshot({ path: OUT + '04-request.png' }); await p.click('.modal .btn.primary'); await p.waitForSelector('.modal', { state: 'detached', timeout: 15000 }).catch(() => {});
+const req = await until(`select status, requested_by_member rbm, principal, rate_pct from loans where purpose='Tuition'`, r => r, 20000);
 check('member request stored as pending, by_member, frozen policy rate', req && req.status === 'pending' && req.rbm === true && Number(req.rate_pct) === 2, JSON.stringify(req));
 await go('members'); check('member cannot open Members (redirected)', (await p.evaluate(() => location.hash)) === '#/me');
 
@@ -188,6 +189,39 @@ await p.screenshot({ path: OUT + '10d-dash-treasurer.png', fullPage: true });
 await login('admin', PW); await go('dashboard'); await p.waitForSelector('#queueCard li');
 check('dash: second officer sees expense to approve', /1 expense waiting for your approval/.test(await p.textContent('#queueCard')));
 await p.screenshot({ path: OUT + '10e-dash-admin.png', fullPage: true });
+await p.setViewportSize({ width: 1280, height: 720 }); await p.screenshot({ path: OUT + 'pwa-wide.png' });
+await p.setViewportSize({ width: 360, height: 640 }); await p.screenshot({ path: OUT + 'pwa-narrow-raw.png' });
+await p.setViewportSize({ width: 1360, height: 860 });
+// Collapsible sidebar
+console.log('\nSidebar');
+await go('dashboard'); await p.waitForSelector('#sbToggle');
+check('sidebar starts expanded on a wide screen', !(await p.$eval('.shell', e => e.classList.contains('collapsed'))));
+await p.click('#sbToggle'); await p.waitForTimeout(500);
+check('toggle collapses to an icon rail', await p.$eval('.shell', e => e.classList.contains('collapsed')) && (await p.$eval('.sidebar', e => e.getBoundingClientRect().width)) < 100);
+check('collapsed rail keeps labels as tooltips', (await p.$$eval('.navlink[title]', els => els.length)) >= 4 && (await p.$eval('#sbToggle', e => e.getAttribute('aria-expanded'))) === 'false');
+await p.screenshot({ path: OUT + 'sidebar-collapsed.png' });
+await go('members'); check('collapsed state survives navigation', await p.$eval('.shell', e => e.classList.contains('collapsed')));
+await p.reload(); await p.waitForSelector('.shell');
+check('collapsed state is remembered after reload', await p.$eval('.shell', e => e.classList.contains('collapsed')));
+await p.keyboard.press('['); await p.waitForTimeout(400);
+check('[ key expands it again', !(await p.$eval('.shell', e => e.classList.contains('collapsed'))));
+console.log('\nSheet bar never hides rows');
+for (const [w, h] of [[1360, 520], [390, 700]]) {
+  await p.setViewportSize({ width: w, height: h }); await go('collections'); await p.waitForSelector('#sheetRows .row, #sheetRows tr, #sheetRows > *', { timeout: 8000 }); await p.waitForTimeout(400);
+  const r = await p.evaluate(async () => { window.scrollTo(0, document.documentElement.scrollHeight); await new Promise(r => setTimeout(r, 300));
+    const rows = [...document.querySelectorAll('#sheetRows tbody tr, #sheetRows .srow, #sheetRows > div > *')]; const last = rows[rows.length - 1]; const bar = document.querySelector('#bar').getBoundingClientRect();
+    const bn = document.querySelector('.bottom-nav'); const nav = bn && getComputedStyle(bn).display !== 'none' ? bn.getBoundingClientRect().top : innerHeight;
+    return { rows: rows.length, lastBottom: last?.getBoundingClientRect().bottom, barTop: bar.top, barBottom: bar.bottom, nav, vh: innerHeight }; });
+  check(`bar clears last row at ${w}px (row ${Math.round(r.lastBottom)} <= bar ${Math.round(r.barTop)}; bar bottom ${Math.round(r.barBottom)} <= ${Math.round(r.nav)})`, r.rows > 0 && r.lastBottom <= r.barTop + 1 && r.barBottom <= r.nav + 1);
+  await p.screenshot({ path: OUT + `bar-${w}.png` });
+}
+await p.setViewportSize({ width: 1360, height: 860 });
+console.log('\nInstall app');
+check('Install app button is visible in the sidebar', await p.isVisible('#installBtn'));
+await p.click('#installBtn'); await p.waitForSelector('.modal');
+check('Install help opens with steps', (await p.$$('.modal .ios-steps li')).length >= 1, await p.textContent('.modal h3, .modal .modal-title').catch(() => ''));
+await p.screenshot({ path: OUT + 'install-help.png' }); await p.click('.modal [data-close]').catch(() => p.keyboard.press('Escape'));
+await go('dashboard'); await p.waitForSelector('#queueCard li');
 await p.click('#queueCard a[href="#/collections?tab=expenses"]'); await p.waitForSelector('[data-xapp]', { timeout: 5000 }).then(() => check('dash: queue link opens the Expenses tab', true), () => check('dash: queue link opens the Expenses tab', false));
 await go('collections'); await p.click('[data-tab=expenses]'); await p.waitForSelector('[data-xapp]'); await p.click('[data-xapp]'); await p.waitForTimeout(900);
 check('other officer approves → posted', (await until(`select status from expenses where memo='Chairs for hall'`, r => r.status === 'posted'))?.status === 'posted');
@@ -206,6 +240,50 @@ await p.click('[data-revpay]'); await p.waitForSelector('.modal'); await p.fill(
 check('loan payment reversed from the loan drawer', (await until(`select count(*)::int n from repayment_reversals`, r => r.n === 1)).n === 1);
 await p.evaluate(async () => { const D = await import('/js/domain.js'); const l = (await D.listLoans({ status: 'active' }))[0]; const due = await D.loanDue(l.id); await D.recordRepayment({ loanId: l.id, amount: due.total, method: 'cash' }); });
 check('test loan settled again before closing the cycle', (await q1(`select count(*)::int n from loans where status='active'`)).n === 0);
+
+console.log('\nImport, payroll export, statements, notifications');
+{
+  const U = await p.evaluate(async () => { const I = await import('/js/importer.js');
+    return { d1: I.parseDate('12/03/2026'), d2: I.parseDate('2026-02-30'), d3: I.parseDate('', 'X'),
+      q: I.parseCSV('a,b\n"x, y","he said ""hi"""\n'), semi: I.parseCSV('m;a\nM-1;5').map(r => r.length).join(',') }; });
+  check('importer: dates and CSV quoting parse correctly', U.d1 === '2026-12-03' && U.d2 === null && U.d3 === 'X' && U.q[1][0] === 'x, y' && U.q[1][1] === 'he said "hi"' && U.semi === '2,2', JSON.stringify(U));
+  await go('collections?tab=import');
+  check('Import & export tab is present for the treasurer', (await p.$$('[data-tab=import]')).length === 1);
+  await p.fill('#impText', 'member_no,amount,social_fund,method\nM-006,123.45,50.00,cash\nM-006,123.45,50.00,cash\nM-999,100,,cash\nM-007,abc,,cash\nM-008,100,,GCash');
+  await p.click('#impPreview'); await p.waitForSelector('#impPost');
+  const prev = await p.textContent('#impOut');
+  check('import preview classifies rows (1 ready, 1 repeated, 3 to fix)', /1 ready/.test(prev) && /1 skipped/.test(prev) && /3 to fix/.test(prev), prev.slice(0, 200));
+  check('import preview explains problems in plain words', /No member numbered/.test(prev) && /not a valid amount/.test(prev) && /Repeated earlier/.test(prev));
+  await p.screenshot({ path: OUT + '21-import-preview.png', fullPage: true });
+  const before = (await q1(`select count(*)::int n from savings_transactions where amount=12345`)).n;
+  await p.click('#impPost'); await p.waitForSelector('.modal'); await p.click('.modal .btn.primary'); await p.waitForSelector('.modal h3:has-text("Import")', { timeout: 8000 });
+  check('import result reports success', /Import posted/.test(await p.textContent('.modal h3')), await p.textContent('.modal'));
+  await p.click('.modal .btn.primary'); await p.waitForTimeout(300);
+  check('import posted exactly one savings row', (await q1(`select count(*)::int n from savings_transactions where amount=12345`)).n === before + 1);
+  await p.fill('#impText', 'M-006,123.45'); await p.click('#impPreview'); await p.waitForSelector('#impOut .badge');
+  check('re-importing the same row is flagged as already recorded', /Already recorded/.test(await p.textContent('#impOut')));
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#pyDl')]);
+  const csv = await (async () => { const st = await dl.createReadStream(); let b = ''; for await (const c of st) b += c; return b; })();
+  check('payroll export lists members and a TOTAL row', /M-001/.test(csv) && /TOTAL/.test(csv) && /Social Fund/.test(csv), csv.slice(0, 120));
+
+  await go('members'); await p.click('tr.click'); await p.waitForSelector('[data-stmt]');
+  await p.click('[data-stmt]'); await p.waitForSelector('.statement code');
+  const code1 = await p.textContent('.statement code');
+  check('statement shows a verification code', /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/.test(code1), code1);
+  check('statement lists savings and loans sections', /Savings/.test(await p.textContent('.statement')) && /Loans/.test(await p.textContent('.statement')));
+  await p.screenshot({ path: OUT + '22-statement.png' });
+  await p.click('.drawer [data-close]'); await p.waitForTimeout(250);
+  await p.click('tr.click'); await p.waitForSelector('[data-stmt]'); await p.click('[data-stmt]'); await p.waitForSelector('.statement code');
+  check('statement code is stable when nothing changed', (await p.textContent('.statement code')) === code1);
+  await p.click('.drawer [data-close]'); await p.waitForTimeout(250);
+
+  await go('dashboard'); check('bell is visible in the top bar', await p.isVisible('#bellBtn'));
+  await p.click('#bellBtn'); await p.waitForSelector('.modal');
+  check('bell opens the notification list', /Notifications/.test(await p.textContent('.modal h3')) && (await p.$$('.modal .queue li, .modal .empty')).length >= 1);
+  await p.screenshot({ path: OUT + '23-notifications.png' });
+  check('opening the bell clears the unread dot', await p.$eval('#bellDot', e => e.hidden));
+  await p.click('.modal [data-close]'); await p.waitForTimeout(150);
+}
 
 console.log('\nAdmin: policy two-person rule');
 await login('admin', PW); await go('settings?tab=policy');
@@ -239,8 +317,26 @@ await go('reports'); await p.screenshot({ path: OUT + '16-reports.png' });
 await login('admin', PW); await go('settings?tab=data'); await p.click('#verify'); await p.waitForTimeout(1200); await p.screenshot({ path: OUT + '17-data.png' });
 check('integrity check from Settings passes', /All good/.test(await p.textContent('#vr')));
 await go('dashboard'); await p.screenshot({ path: OUT + '18-dash.png', fullPage: true });
-await p.setViewportSize({ width: 390, height: 800 }); await go('dashboard'); await p.screenshot({ path: OUT + '19-mobile-dash.png' });
+await p.setViewportSize({ width: 390, height: 800 }); await go('dashboard'); check('mobile: Install app pill is in the top bar', await p.isVisible('#installPill')); await p.screenshot({ path: OUT + '19-mobile-dash.png' });
+console.log('\nMobile sweep (390px)');
+for (const [route, tab] of [['dashboard'], ['members'], ['collections'], ['collections', 'expenses'], ['collections', 'history'], ['loans'], ['social'], ['reports'], ['audit'], ['settings'], ['settings', 'policy'], ['settings', 'cycles']]) {
+  await go(route + (tab ? '?tab=' + tab : '')); await p.waitForTimeout(500);
+  const o = await p.evaluate(() => { const W = document.documentElement.clientWidth; const bad = [];
+    document.querySelectorAll('body *').forEach(e => { const r = e.getBoundingClientRect(); if (r.width && (r.right > W + 1) && !e.closest('.tbl-wrap,.tabs,.bars,.sidebar,.toasts')) bad.push((e.className && String(e.className).slice(0, 40)) + '<' + e.tagName.toLowerCase() + '>'); });
+    return { sw: document.documentElement.scrollWidth, W, bad: [...new Set(bad)].slice(0, 5) }; });
+  check(`mobile ${route}${tab ? '/' + tab : ''}: no horizontal overflow ${o.bad.join(' ')}`, o.sw <= o.W + 1 && o.bad.length === 0);
+  await p.screenshot({ path: OUT + `m-${route}${tab ? '-' + tab : ''}.png`, fullPage: true });
+}
 await login('m001', 'maria member pass'); await p.screenshot({ path: OUT + '20-mobile-portal.png' });
+await p.click('#bellBtn'); await p.waitForSelector('.modal');
+check('member bell opens', /Notifications/.test(await p.textContent('.modal h3')));
+await p.click('.modal [data-close]'); await p.waitForTimeout(150);
+await go('me'); await p.click('[data-tab=statement]').catch(() => {}); await p.waitForSelector('[data-full]');
+await p.click('[data-full]'); await p.waitForSelector('.statement code');
+check('member can open their full statement', /Savings/.test(await p.textContent('.statement')));
+await p.screenshot({ path: OUT + '24-member-statement.png' });
+await p.click('.drawer [data-close]');
+
 
 const v = await q1(`select (public.rpc_verify_integrity()->>'ok') ok`).catch(() => null);
 const bal = await q1(`select sum(debit_total)::bigint d, sum(credit_total)::bigint c from account_balances`);

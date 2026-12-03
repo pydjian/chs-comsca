@@ -1,6 +1,7 @@
 /* Member self-service: a member sees ONLY their own record. Scoped by the signed-in
    user's memberId; nothing here reads another member's data. */
 
+import { openStatement } from '../statement.js';
 import {
   esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, badgeForStatus, emptyState, fmtDate, alertBox,
   drawer, toCSV, download, pesosPlain, parsePesos, centsToInput, moneyField, initials, modal, toast,
@@ -132,7 +133,7 @@ export async function renderPortal(mount, ctx) {
       <div class="card">
         <div class="print-only" style="margin-bottom:1rem"><h2>${esc(policy.orgName)}</h2><p>Member statement · generated ${fmtDate(today())}</p></div>
         <div class="card-head"><div class="avatar" style="background:var(--brand)">${esc(initials(m.name))}</div><div><h2>${esc(m.name)}</h2><span class="hint">${esc(m.memberNo)} · member since ${fmtDate(m.joinedAt)}</span></div>
-          <div class="spacer"></div><div class="row no-print"><button class="btn" data-print>${icon('printer', 16)}Print / save as PDF</button><button class="btn" data-csv>${icon('download', 16)}CSV</button></div></div>
+          <div class="spacer"></div><div class="row no-print"><button class="btn primary" data-full>${icon('file', 16)}Full statement</button><button class="btn" data-print>${icon('printer', 16)}Print</button><button class="btn" data-csv>${icon('download', 16)}CSV</button></div></div>
         <div class="grid g4" style="margin-bottom:1rem">
           ${kpi({ label: 'Savings balance', value: money(stmt.balance), size: 'sm' })}
           ${kpi({ label: 'Total contributed', value: money(stmt.totalContributed), size: 'sm' })}
@@ -150,6 +151,7 @@ export async function renderPortal(mount, ctx) {
 
   bindTabs(mount, id => { tab = id; renderPortal(mount, ctx); });
   mount.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.goto; renderPortal(mount, ctx); }));
+  mount.querySelector('[data-full]')?.addEventListener('click', () => openStatement(user.memberId));
   mount.querySelectorAll('[data-print]').forEach(b => b.addEventListener('click', () => window.print()));
   mount.querySelectorAll('[data-csv]').forEach(b => b.addEventListener('click', () => {
     download(`statement-${m.memberNo}-${today()}.csv`, toCSV(stmt.ledger, [
