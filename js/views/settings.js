@@ -290,7 +290,7 @@ async function usersTab({ pane, user, ctx }) {
         <td data-label="Username"><code>${esc(u.username)}</code></td><td data-label="Role"><span class="badge info">${esc(ROLES[u.role])}</span></td>
         <td data-label="Status">${badgeForStatus(u.status)}</td>
         <td class="acts nolabel"><div class="row"><button class="btn sm" data-pin="${u.id}">Reset password</button>
-        ${u.id !== user.id ? `<button class="btn sm" data-mfa="${u.id}" title="Remove their authenticator so they can set it up again">Reset 2-step</button>` : ''}
+        ${u.id !== user.id ? `<button class="btn sm" data-mfa="${u.id}" title="Remove their authenticator so they can set it up again">Reset 2FA</button>` : ''}
         ${u.id !== user.id ? `<button class="btn sm ${u.status === 'active' ? 'outline-danger' : ''}" data-st="${u.id}">${u.status === 'active' ? 'Deactivate' : 'Activate'}</button>` : '<span class="hint">You</span>'}</div></td></tr>`).join('')}</tbody></table></div></div>
     <div class="card"><div class="card-head"><h3>What each role can do</h3></div><div class="grid g4">${Object.keys(ROLES).map(r => `<div class="card tint"><b>${esc(ROLES[r])}</b><p class="hint" style="margin-top:.3rem">${ROLE_INFO[r]}</p></div>`).join('')}</div></div>`;
 
