@@ -2,6 +2,7 @@
    user's memberId; nothing here reads another member's data. */
 
 import { openStatement } from '../statement.js';
+import { openLoanForm } from '../loanform.js';
 import {
   esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, badgeForStatus, emptyState, fmtDate, alertBox,
   drawer, toCSV, download, pesosPlain, parsePesos, centsToInput, moneyField, initials, modal, toast,
@@ -59,7 +60,8 @@ export async function renderPortal(mount, ctx) {
     const od = loanOverdue(l); const nx = nextInstalment(l); const t = loanTotals(l);
     return `<div class="card" style="box-shadow:none">
       <div class="card-head" style="margin-bottom:.6rem"><h3>${money(l.principal)} · ${l.termMonths} months</h3>${badgeForStatus(od.count ? 'overdue' : l.status)}<div class="spacer"></div>
-        ${l.status === 'active' ? `<button class="btn sm" data-sched="${l.id}">${icon('calendar', 15)}Schedule</button>` : ''}</div>
+        ${l.status === 'active' ? `<button class="btn sm" data-sched="${l.id}">${icon('calendar', 15)}Schedule</button>` : ''}
+        ${['pending', 'approved'].includes(l.status) ? `<button class="btn sm" data-lform="${l.id}">${icon('printer', 15)}Application form</button>` : ''}</div>
       ${l.status === 'active' ? `
         <dl class="kv"><dt>Outstanding</dt><dd>${money(loanOutstanding(l))}</dd>
         <dt>Next payment</dt><dd>${nx ? `${money(nx.owed)} · ${fmtDate(nx.dueDate)}` : '—'}</dd>
@@ -94,7 +96,8 @@ export async function renderPortal(mount, ctx) {
             <label>Term (months)<input name="term" type="number" min="1" max="60" value="${policy.loanTermMonths}"></label>
           </form>
           <div id="estOut" class="receipt" style="margin-top:.8rem"></div>
-          <div class="row" style="margin-top:.8rem"><button class="btn primary" id="reqLoan" ${cycle && capacity > 0 ? '' : 'disabled'}>${icon('landmark', 16)}Request a loan</button></div>
+          <div class="row" style="margin-top:.8rem"><button class="btn primary" id="reqLoan" ${cycle && capacity > 0 ? '' : 'disabled'}>${icon('landmark', 16)}Request a loan</button>
+            <button class="btn" id="printForm">${icon('printer', 16)}Print application form</button></div>
           <p class="hint" style="margin-top:.6rem">${cycle ? (capacity > 0 ? 'Your request goes to the officers for approval. Nothing is paid out until it is approved and released.' : 'You have no borrowing room right now.') : 'No cycle is open right now.'}</p>
         </div>
       </div>`,
@@ -171,6 +174,13 @@ export async function renderPortal(mount, ctx) {
         <td data-label="Status">${paid ? '<span class="badge ok">Paid</span>' : late ? '<span class="badge danger">Overdue</span>' : '<span class="badge neutral">Upcoming</span>'}</td></tr>`; }).join('')}</tbody></table></div></div>` });
   }));
 
+  mount.querySelectorAll('[data-lform]').forEach(b => b.addEventListener('click', () => {
+    const loan = loans.find(x => x.id === b.dataset.lform); if (loan && loan.memberId === user.memberId) openLoanForm({ memberId: user.memberId, loan });
+  }));
+  mount.querySelector('#printForm')?.addEventListener('click', () => {
+    const f = mount.querySelector('#est'); const c = f.amount.value.trim() ? parsePesos(f.amount.value) : null;
+    openLoanForm({ memberId: user.memberId, amount: c, term: Number(f.term.value) || null });
+  });
   mount.querySelector('#reqLoan')?.addEventListener('click', async () => {
     const key = uid(); let sent = false;
     await modal({

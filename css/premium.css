@@ -402,3 +402,36 @@ html{-webkit-tap-highlight-color:transparent}
 .sidebar .me .icon-btn{flex:1 1 0;min-width:0;justify-content:center}
 .shell.collapsed .me{flex-wrap:nowrap}
 .shell.collapsed #twoStep{display:none}
+
+/* ---------- Printable loan application form ---------- */
+.lf-inputs{display:grid;gap:.6rem}
+.lf-names summary{cursor:pointer;color:var(--muted);font-size:.85rem}
+.loan-form{background:#fff;color:#111;border:1px solid var(--border,#ddd);border-radius:8px;padding:1.4rem 1.5rem;font-size:.86rem;line-height:1.45}
+.loan-form header{text-align:center;border-bottom:2px solid #111;padding-bottom:.6rem;margin-bottom:.8rem}
+.loan-form .lf-org{font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:.85rem}
+.loan-form h2{margin:.15rem 0 .3rem;font-size:1.25rem;letter-spacing:.08em}
+.loan-form h3{margin:.9rem 0 .4rem;font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;border-bottom:1px solid #999;padding-bottom:.15rem}
+.lf-meta{display:flex;justify-content:space-between;font-size:.8rem}
+.lf-grid{display:grid;grid-template-columns:1fr 1fr;gap:.35rem 1.2rem}
+.lf-row{display:flex;gap:.4rem;align-items:flex-end;min-width:0}.lf-row.wide{grid-column:1/-1}
+.lf-l{white-space:nowrap;color:#444;font-size:.78rem}
+.lf-line{flex:1;border-bottom:1px solid #111;min-height:1.25em;padding:0 .25rem;font-weight:600;overflow-wrap:anywhere}
+.lf-text{margin:.2rem 0 1.4rem;text-align:justify}
+.lf-warn{color:#a40000;font-size:.8rem;margin:.4rem 0 0}
+.lf-boxes{display:flex;flex-wrap:wrap;gap:.4rem 1.3rem;margin:.2rem 0 .7rem}
+.lf-boxes i{display:inline-block;width:.95rem;height:.95rem;border:1.5px solid #111;vertical-align:-2px;margin-right:.3rem}
+.lf-sigs{display:grid;grid-template-columns:repeat(3,1fr);gap:1.4rem;margin-top:2.6rem}
+.lf-sigs.one{grid-template-columns:minmax(0,260px);margin-top:1.2rem}
+.lf-sig{display:flex;flex-direction:column;text-align:center;font-size:.78rem}
+.lf-sigline{border-top:1px solid #111;order:1}
+.lf-sig b{order:2;min-height:1.3em;font-size:.82rem}.lf-sig b .lf-line{border:0;display:block}
+.lf-sig>span{order:3;color:#333}.lf-sig .lf-date{margin-top:.5rem;text-align:left}
+.loan-form footer{margin-top:1rem;font-size:.7rem;color:#555;text-align:center;border-top:1px solid #ccc;padding-top:.4rem}
+@media (max-width:560px){.lf-grid,.lf-sigs{grid-template-columns:1fr}.loan-form{padding:1rem}}
+@media print{
+  @page{size:A4;margin:14mm}
+  .lf-inputs,.lf-names{display:none!important}
+  .loan-form{border:0;border-radius:0;padding:0;font-size:10.5pt;break-inside:avoid}
+  .loan-form .lf-grid{grid-template-columns:1fr 1fr}.lf-sigs{grid-template-columns:repeat(3,1fr)}
+  .lf-sig b{min-height:1.6em}
+}

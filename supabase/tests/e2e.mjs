@@ -287,6 +287,16 @@ console.log('\nImport, payroll export, statements, notifications');
   check('statement code is stable when nothing changed', (await p.textContent('.statement code')) === code1);
   await p.click('.drawer [data-close]'); await p.waitForTimeout(250);
 
+  await go('members'); await p.click('tr.click'); await p.waitForSelector('[data-lform]'); await p.click('[data-lform]'); await p.waitForSelector('.loan-form');
+  await p.fill('.lf-inputs [name=amount]', '15,050.50'); await p.fill('.lf-inputs [name=purpose]', 'School fees'); await p.fill('.lf-names [name=chairman]', 'Juan Dela Cruz').catch(() => {});
+  const lf = await p.textContent('.loan-form');
+  check('loan form has Chairman, Record-keeper and Treasurer signatories', /Chairman/.test(lf) && /Record-keeper/.test(lf) && /Treasurer/.test(lf));
+  check('loan form writes the amount in words', /Fifteen thousand fifty pesos and 50\/100/.test(lf), lf.slice(0, 300));
+  check('loan form carries purpose and council section', /School fees/.test(lf) && /For council use/.test(lf));
+  check('loan form has a print button', await p.isVisible('.drawer [data-print]'));
+  await p.screenshot({ path: OUT + '31-loan-form.png' });
+  await p.click('.drawer [data-close]'); await p.waitForTimeout(250);
+
   await go('dashboard'); check('bell is visible in the top bar', await p.isVisible('#bellBtn'));
   await p.click('#bellBtn'); await p.waitForSelector('.modal');
   check('bell opens the notification list', /Notifications/.test(await p.textContent('.modal h3')) && (await p.$$('.modal .queue li, .modal .empty')).length >= 1);

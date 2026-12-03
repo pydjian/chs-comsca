@@ -8,6 +8,7 @@ import {
   drawer, toCSV, download, pesosPlain,
 } from '../ui.js';
 import { can } from '../auth.js';
+import { openLoanForm } from '../loanform.js';
 import { get, byIndex, all, uid } from '../db.js';
 import { reverseRepayment } from '../domain.js';
 import {
@@ -258,11 +259,13 @@ export async function renderLoans(mount, ctx) {
         ${reps.length ? `<div class="card flush"><div class="card-head"><h3>Payments received</h3></div><div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Date</th><th class="num">Paid</th><th class="num">Principal</th><th class="num">Interest</th><th class="num">Penalty</th><th></th></tr></thead><tbody>
           ${reps.map(r => `<tr><td>${fmtDate(r.date)}</td><td class="num">${money(r.amount)}</td><td class="num">${money(r.principalPaid)}</td><td class="num">${money(r.interestPaid)}</td><td class="num">${r.penaltyPaid ? money(r.penaltyPaid) : '—'}</td><td>${canRelease && r.id === latestRep?.id ? `<button class="btn sm" data-revpay="${r.id}">Reverse</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`,
       footer: `
+        ${['pending', 'approved'].includes(loan.status) ? `<button class="btn" data-lform>${icon('file', 16)}Application form</button>` : ''}
         ${loan.status === 'pending' && canApprove ? `<button class="btn danger" data-reject>Reject</button><button class="btn primary" data-approve ${dual ? 'disabled title="A different officer must approve this loan"' : ''}>Approve loan</button>` : ''}
         ${loan.status === 'approved' && canRelease ? `<button class="btn gold" data-release>${icon('banknote', 16)}Release funds</button>` : ''}
         ${loan.status === 'active' && canRelease ? `<button class="btn primary" data-repay>${icon('plus', 16)}Record payment</button>` : ''}
         <button class="btn" data-print>${icon('printer', 16)}Print</button>`,
     });
+    d.foot.querySelector('[data-lform]')?.addEventListener('click', () => { d.close(); openLoanForm({ memberId: loan.memberId, loan }); });
     d.foot.querySelector('[data-print]').addEventListener('click', () => window.print());
     d.body.querySelector('[data-revpay]')?.addEventListener('click', async e => {
       const rp = reps.find(x => x.id === e.currentTarget.dataset.revpay); let done = false;
