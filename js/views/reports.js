@@ -8,6 +8,7 @@ import { getPolicy, listCycles, activeCycle, listMembers, listSavings, listLoans
 import { trialBalance, incomeStatement, balances, today, COA } from '../ledger.js';
 import { all } from '../db.js';
 import { loanOverdue, loanTotals } from '../queries.js';
+import { portfolioRisk, collectionByMonth } from '../analytics.js';
 
 const R = { tab: 'summary', cycleId: undefined, page: 1, q: '' };
 
@@ -27,7 +28,7 @@ export async function renderReports(mount, ctx) {
     <div class="print-only"><h2>${esc(policy.orgName)}</h2><p>${esc(periodLabel)} · generated ${fmtDate(today())}</p></div>
     ${tabsHtml([
       { id: 'summary', label: 'Summary', icon: 'trend' }, { id: 'members', label: 'Savings by member', icon: 'users' },
-      { id: 'loans', label: 'Loan portfolio', icon: 'landmark' }, { id: 'cash', label: 'Cash & funds', icon: 'banknote' },
+      { id: 'loans', label: 'Loan portfolio', icon: 'landmark' }, { id: 'risk', label: 'Risk & collections', icon: 'shield' }, { id: 'cash', label: 'Cash & funds', icon: 'banknote' },
       { id: 'tb', label: 'Trial balance', icon: 'file' },
     ], R.tab)}
     <div id="pane" class="stack"></div>`;
@@ -40,6 +41,7 @@ export async function renderReports(mount, ctx) {
   if (R.tab === 'summary') await summary(env);
   else if (R.tab === 'members') await byMember(env);
   else if (R.tab === 'loans') await loanBook(env);
+  else if (R.tab === 'risk') await riskTab(env);
   else if (R.tab === 'cash') await cashFunds(env);
   else await trial(env);
 }
@@ -196,4 +198,44 @@ async function trial({ pane }) {
   pane.querySelector('#csv').addEventListener('click', () => download(`trial-balance-${today()}.csv`, toCSV(tb.rows, [
     { label: 'Code', value: r => r.code }, { label: 'Account', value: r => r.name }, { label: 'Type', value: r => r.type },
     { label: 'Debit', value: r => pesosPlain(r.dr) }, { label: 'Credit', value: r => pesosPlain(r.cr) }]), 'text/csv'));
+}
+
+
+/* ---------------- Risk & collections ---------------- */
+const pct = (x, d = 1) => `${(x * 100).toFixed(d)}%`;
+
+async function riskTab({ members, pane }) {
+  const memberOf = new Map(members.map(m => [m.id, m]));
+  const loans = await listLoans();           // risk is a live view of the whole book, so the cycle selector does not apply
+  const t = today();
+  const risk = portfolioRisk(loans, t, loanOutstanding);
+  const months = collectionByMonth(loans, t, 12);
+  const recent = months.slice(-3), rDue = recent.reduce((s, m) => s + m.due, 0), rGot = recent.reduce((s, m) => s + m.collected, 0);
+  const tone = x => (x < 0.05 ? 'ok' : x < 0.15 ? 'warn' : 'danger');
+
+  pane.innerHTML = `
+    <p class="hint">A live view of the whole loan book as of ${fmtDate(t)}; the period selector does not apply here. “Days late” counts from the end of each instalment’s grace period.</p>
+    <section class="grid g4">
+      ${kpi({ label: 'At risk (over 30 days)', value: pct(risk.par30), sub: `${money(risk.buckets.filter(b => b.min > 30).reduce((s, b) => s + b.out, 0))} of ${money(risk.total)}`, ic: 'shield', tone: tone(risk.par30) === 'ok' ? undefined : 'gold' })}
+      ${kpi({ label: 'Overdue amount', value: money(risk.overdueAmount), sub: `${risk.lateCount} loan${risk.lateCount === 1 ? '' : 's'} late`, ic: 'warn' })}
+      ${kpi({ label: 'Collected, 3 months', value: rDue ? pct(rGot / rDue) : '—', sub: rDue ? `${money(rGot)} of ${money(rDue)} due` : 'Nothing due yet', ic: 'trend' })}
+      ${kpi({ label: 'Active loans', value: String(risk.activeCount), sub: `${money(risk.total)} outstanding`, ic: 'landmark' })}
+    </section>
+    <div class="card flush"><div class="card-head"><h3>Ageing of active loans</h3><div class="spacer"></div>${csvBtn('csvAge')}</div>
+      ${risk.activeCount ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable"><thead><tr><th>Bucket</th><th class="num">Loans</th><th class="num">Outstanding</th><th class="num">Overdue</th><th style="width:30%">Share of book</th></tr></thead><tbody>
+        ${risk.buckets.map(b => `<tr><td class="lead" data-label="Bucket">${esc(b.label)}</td><td class="num" data-label="Loans">${b.count}</td><td class="num" data-label="Outstanding">${money(b.out)}</td><td class="num" data-label="Overdue">${b.overdue ? money(b.overdue) : '—'}</td>
+          <td data-label="Share"><div class="meter ${b.tone}" role="img" aria-label="${pct(b.share, 0)} of the book"><span style="width:${Math.max(b.share * 100, b.count ? 2 : 0).toFixed(1)}%"></span><b>${pct(b.share)}</b></div></td></tr>`).join('')}</tbody></table></div>` : emptyState('No active loans', 'Ageing appears once loans are released.')}</div>
+    <div class="card flush"><div class="card-head"><h3>Collection rate by month</h3><div class="spacer"></div>${csvBtn('csvCol')}</div>
+      ${months.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable"><thead><tr><th>Month</th><th class="num">Instalments</th><th class="num">Due</th><th class="num">Collected</th><th style="width:30%">Rate</th></tr></thead><tbody>
+        ${[...months].reverse().map(m => `<tr><td class="lead" data-label="Month">${new Date(m.month + '-01T00:00:00Z').toLocaleDateString('en-PH', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</td><td class="num" data-label="Instalments">${m.instalments}${m.late ? ` <span class="hint">(${m.late} late)</span>` : ''}</td>
+          <td class="num" data-label="Due">${money(m.due)}</td><td class="num" data-label="Collected">${money(m.collected)}</td>
+          <td data-label="Rate"><div class="meter ${m.rate >= 0.95 ? 'ok' : m.rate >= 0.85 ? 'warn' : 'danger'}" role="img" aria-label="${pct(m.rate, 0)} collected"><span style="width:${(m.rate * 100).toFixed(1)}%"></span><b>${pct(m.rate)}</b></div></td></tr>`).join('')}</tbody></table></div>
+        <p class="hint" style="padding:.6rem 1rem">Rate = principal and interest collected to date ÷ amount that fell due in that month. Penalties are excluded. A recent month can still rise as members pay.</p>` : emptyState('Nothing has fallen due yet', 'Collection rates appear after the first instalment due date.')}</div>
+    <div class="card flush"><div class="card-head"><h3>Watchlist</h3></div>
+      ${risk.watch.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable"><thead><tr><th>Member</th><th class="num">Days late</th><th class="num">Overdue</th><th class="num">Outstanding</th></tr></thead><tbody>
+        ${risk.watch.map(r => { const m = memberOf.get(r.loan.memberId); return `<tr><td class="lead" data-label="Member"><span class="cell-main">${esc(m?.name || '—')}</span> <span class="hint">${esc(m?.memberNo || '')}</span></td><td class="num" data-label="Days late">${r.days}</td><td class="num" data-label="Overdue">${money(r.overdue)}</td><td class="num" data-label="Outstanding">${money(r.out)}</td></tr>`; }).join('')}</tbody></table></div>` : `<p class="hint" style="padding:1rem">No loan is past its grace period.</p>`}</div>`;
+  pane.querySelector('#csvAge')?.addEventListener('click', () => download(`loan-ageing-${t}.csv`, toCSV(risk.buckets, [
+    { label: 'Bucket', value: b => b.label }, { label: 'Loans', value: b => b.count }, { label: 'Outstanding', value: b => pesosPlain(b.out) }, { label: 'Overdue', value: b => pesosPlain(b.overdue) }, { label: 'Share %', value: b => (b.share * 100).toFixed(1) }]), 'text/csv'));
+  pane.querySelector('#csvCol')?.addEventListener('click', () => download(`collection-rate-${t}.csv`, toCSV(months, [
+    { label: 'Month', value: m => m.month }, { label: 'Instalments', value: m => m.instalments }, { label: 'Due', value: m => pesosPlain(m.due) }, { label: 'Collected', value: m => pesosPlain(m.collected) }, { label: 'Rate %', value: m => (m.rate * 100).toFixed(1) }]), 'text/csv'));
 }

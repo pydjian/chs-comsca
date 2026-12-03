@@ -17,6 +17,8 @@ const db = new PGlite({ parsers: {
 await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin; create schema auth;
   create table auth.users (id uuid primary key default gen_random_uuid());
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  create table auth.mfa_factors (id uuid primary key default gen_random_uuid(), user_id uuid, status text);
+  create function auth.jwt() returns jsonb language sql stable as $$ select jsonb_build_object('aal', coalesce(nullif(current_setting('request.jwt.claim.aal', true), ''), 'aal1')) $$;
   grant usage on schema public to anon, authenticated, service_role; grant usage on schema auth to authenticated;`);
 for (const f of readdirSync(path.join(root, 'supabase', 'migrations')).sort()) await db.exec(readFileSync(path.join(root, 'supabase', 'migrations', f), 'utf8'));
 await db.exec(`insert into app_setup values ('one-time-setup-code')`);
@@ -26,8 +28,10 @@ const accounts = new Map();   // email -> {id, password}
 let lock = Promise.resolve();
 const serial = fn => (lock = lock.then(fn, fn));
 const clean = x => JSON.parse(JSON.stringify(x, (k, v) => (typeof v === 'bigint' ? Number(v) : v)));
-async function asRole(userId, fn) {
+async function asRole(userKey, fn) {
+  const [userId, aal] = String(userKey || '').split('|');           // the mock client sends "id|aal"
   await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [userId || '']);
+  await db.query(`select set_config('request.jwt.claim.aal', $1, false)`, [aal || 'aal1']);
   await db.exec(userId ? 'set role authenticated' : 'set role anon');
   try { return await fn(); } finally { await db.exec('reset role'); }
 }
@@ -35,6 +39,10 @@ const newAuthUser = async (email, password) => { if (accounts.has(email)) throw 
 const api = {
   signUp: (email, password) => newAuthUser(email, password).then(id => ({ id }), e => ({ error: e.message })),
   signIn: async (email, password) => { const a = accounts.get(email); return a && a.password === password ? { id: a.id } : { error: 'Invalid login credentials' }; },
+  mfaList: async id => (await db.query(`select id, status from auth.mfa_factors where user_id = $1`, [id || null])).rows,
+  mfaEnroll: async id => (await db.query(`insert into auth.mfa_factors (user_id, status) values ($1, 'unverified') returning id`, [id])).rows[0],
+  mfaVerify: async (id, factorId, code) => { if (code !== '123456') return { error: 'Invalid TOTP code entered' }; await db.query(`update auth.mfa_factors set status = 'verified' where id = $1 and user_id = $2`, [factorId, id]); return {}; },
+  mfaUnenroll: async (id, factorId, aal) => { const f = (await db.query(`select status from auth.mfa_factors where id=$1 and user_id=$2`, [factorId, id])).rows[0]; if (f?.status === 'verified' && aal !== 'aal2') return { error: 'AAL2 required to unenroll a verified factor' }; await db.query(`delete from auth.mfa_factors where id=$1 and user_id=$2`, [factorId, id]); return {}; },
   setPassword: async (id, password) => { for (const a of accounts.values()) if (a.id === id) a.password = password; return {}; },
   select: async (table, q, userId) => {
     if (!/^[a-z_]+$/.test(table) || !/^[a-z_*, ]+$/.test(q.cols)) return { error: 'bad query' };
@@ -52,7 +60,7 @@ const api = {
     try {
       return await asRole(userId, async () => {
         const set = (await db.query(`select proretset from pg_proc where proname = $1 and pronamespace = 'public'::regnamespace`, [name])).rows[0]?.proretset;
-        const keys = Object.keys(args); const vals = keys.map(k => (args[k] !== null && typeof args[k] === 'object' ? JSON.stringify(args[k]) : args[k]));
+        const keys = Object.keys(args); const vals = keys.map(k => (Array.isArray(args[k]) && /attendees/.test(k) ? `{${args[k].join(',')}}` : args[k] !== null && typeof args[k] === 'object' ? JSON.stringify(args[k]) : args[k]));   // PostgREST turns JSON arrays into uuid[]; jsonb params stay JSON
         const call = `public.${name}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')})`;
         const r = await db.query(set ? `select * from ${call}` : `select ${call} as r`, vals);
         return { data: clean(set ? r.rows : r.rows[0].r) };
@@ -61,8 +69,10 @@ const api = {
   },
   fn: async (name, body, userId) => {                      // stand-in for the admin-users Edge Function
     try {
-      const me = (await db.query(`select id, role, status from public.profiles where id = $1`, [userId])).rows[0];
-      if (!me || me.role !== 'admin' || me.status !== 'active') return { error: 'Only an administrator can do this.' };
+      const role = await asRole(userId, async () => (await db.query(`select public.app_role() r`)).rows[0].r);   // like the real function: ask the database as the caller
+      const me = (await db.query(`select id, role, status from public.profiles where id = $1`, [String(userId).split('|')[0]])).rows[0];
+      if (!me || role !== 'admin' || me.status !== 'active') return { error: 'Only an administrator can do this.' };
+      if (body.action === 'reset_mfa') { await db.query(`delete from auth.mfa_factors where user_id = $1`, [body.userId]); await db.query(`select public.internal_audit($1,'user.mfa_reset',$2)`, [me.id, JSON.stringify({ user_id: body.userId })]); return { data: { ok: true } }; }
       if (String(body.password || '').length < 10) return { error: 'Password must be at least 10 characters.' };
       if (body.action === 'create') {
         const email = `${body.username.trim().toLowerCase()}@comsca.app`;
@@ -144,7 +154,7 @@ check('loan seeded, released and fully repaid', (await q1(`select status from lo
 
 console.log('\nMember self-service loan request');
 await login('m001', 'maria member pass');
-check('member nav is My Account only', (await navs()) === 'My Account', await navs());
+check('member nav is My Account and Assembly', (await navs()) === 'My Account|Assembly', await navs());
 await p.click('[data-tab=overview]').catch(() => {}); await p.waitForSelector('#reqLoan', { timeout: 20000 }); await p.screenshot({ path: OUT + '03-portal.png', fullPage: true });
 await p.click('#reqLoan'); await p.waitForSelector('.modal'); await p.waitForFunction(() => document.activeElement?.closest('.modal')); /* the dialog focuses its first field after 30ms */ await p.fill('.modal [name=amount]', '1,000.00'); await p.fill('.modal [name=term]', '6'); await p.fill('.modal [name=purpose]', 'Tuition');
 await p.screenshot({ path: OUT + '04-request.png' }); await p.click('.modal .btn.primary'); await p.waitForSelector('.modal', { state: 'detached', timeout: 15000 }).catch(() => {});
@@ -154,7 +164,7 @@ await go('members'); check('member cannot open Members (redirected)', (await p.e
 
 console.log('\nTreasurer: approve → release → repay');
 await login('tess', 'tess treasurer pw');
-check('treasurer nav', (await navs()) === 'Dashboard|Members|Collections|Social Fund|Loans|Reports', await navs());
+check('treasurer nav', (await navs()) === 'Dashboard|Assembly|Members|Collections|Social Fund|Loans|Reports', await navs());
 await go('loans?stage=pending'); await p.click('tr.click'); await p.waitForSelector('.drawer'); await p.screenshot({ path: OUT + '05-loan-drawer.png' });
 await p.click('[data-approve]'); await p.click('.modal .btn.primary'); await p.waitForTimeout(900);
 check('loan approved', (await until(`select status from loans where purpose='Tuition'`, r => r.status === 'approved')).status === 'approved');
@@ -310,7 +320,7 @@ await p.click('#payAll'); await p.waitForSelector('.modal'); await p.click('.mod
 check('all dividends paid', (await q1(`select count(*)::int n from dividends where paid_at is null`)).n === 0);
 
 console.log('\nOversight views');
-await login('aldo', 'aldo auditor pw1'); check('auditor nav', (await navs()) === 'Dashboard|Social Fund|Reports|Audit', await navs());
+await login('aldo', 'aldo auditor pw1'); check('auditor nav', (await navs()) === 'Dashboard|Assembly|Social Fund|Reports|Audit', await navs());
 await go('audit'); await p.screenshot({ path: OUT + '15-audit.png', fullPage: true });
 check('audit page shows intact chains', /All integrity checks passed/.test(await p.textContent('body')));
 await go('reports'); await p.screenshot({ path: OUT + '16-reports.png' });
@@ -337,6 +347,27 @@ console.log('\nBackup & verify');
   check('backup reminder disappears after a backup', !/Back up your records/.test(await p.textContent('.modal')));
   await p.click('.modal [data-close]'); await p.waitForTimeout(150);
 }
+console.log('\nRisk analytics');
+{
+  const R = await p.evaluate(async () => {
+    const A = await import('/js/analytics.js');
+    const row = (due, grace, pr, pp = 0) => ({ dueDate: due, graceUntil: grace, principal: pr, interest: 0, paidPrincipal: pp, paidInterest: 0 });
+    const loans = [
+      { status: 'active', out: 600, schedule: [row('2026-10-14', '2026-10-19', 100), row('2026-11-14', '2026-11-19', 100, 50), row('2026-12-14', '2026-12-19', 100)] },
+      { status: 'active', out: 400, schedule: [row('2026-12-14', '2026-12-19', 100)] },
+      { status: 'closed', out: 0, schedule: [row('2026-11-05', '2026-11-10', 200, 200)] },
+    ];
+    const t = '2026-12-03', risk = A.portfolioRisk(loans, t, l => l.out), col = A.collectionByMonth(loans, t);
+    return { par30: risk.par30, par90: risk.par90, late: risk.lateCount, overdue: risk.overdueAmount, b60: risk.buckets.find(b => b.id === 'd60').count,
+      cur: risk.buckets.find(b => b.id === 'current').count, months: col.map(c => [c.month, c.due, c.collected, +c.rate.toFixed(3)]) };
+  });
+  check('analytics: PAR30 = late-over-30 balance / book (600/1000)', Math.abs(R.par30 - 0.6) < 1e-9 && R.par90 === 0, JSON.stringify(R));
+  check('analytics: ageing buckets and overdue amount', R.late === 1 && R.b60 === 1 && R.cur === 1 && R.overdue === 150, JSON.stringify(R));
+  check('analytics: monthly collection (Oct 0%, Nov 250/300, future month excluded)', JSON.stringify(R.months) === JSON.stringify([['2026-10', 100, 0, 0], ['2026-11', 300, 250, 0.833]]), JSON.stringify(R.months));
+  await go('reports'); await p.click('[data-tab=risk]'); await p.waitForSelector('#pane .meter, #pane .empty', { timeout: 8000 });
+  check('Reports → Risk & collections renders', /At risk/.test(await p.textContent('#pane')) && /Collection rate by month/.test(await p.textContent('#pane')));
+  await p.screenshot({ path: OUT + '25-risk.png', fullPage: true });
+}
 await go('dashboard'); await p.screenshot({ path: OUT + '18-dash.png', fullPage: true });
 await p.setViewportSize({ width: 390, height: 800 }); await go('dashboard'); check('mobile: Install app pill is in the top bar', await p.isVisible('#installPill')); await p.screenshot({ path: OUT + '19-mobile-dash.png' });
 console.log('\nMobile sweep (390px)');
@@ -358,6 +389,95 @@ check('member can open their full statement', /Savings/.test(await p.textContent
 await p.screenshot({ path: OUT + '24-member-statement.png' });
 await p.click('.drawer [data-close]');
 
+
+console.log('\nTwo-step verification & idle sign-out');
+{
+  const aldo = (await q1(`select u.id from auth.users u join public.profiles p on p.id=u.id where p.username='aldo'`)).id;
+  await p.setViewportSize({ width: 1360, height: 860 });
+  await login('aldo', 'aldo auditor pw1');
+  await p.click('#twoStep'); await p.waitForSelector('.modal .qr img');
+  check('2-step setup shows a QR code and manual key', (await p.$$('.modal .qr img')).length === 1 && /JBSWY3DPEHPK3PXP/.test(await p.textContent('.modal .secret')));
+  await p.screenshot({ path: OUT + '26-twostep-setup.png' });
+  await p.fill('.modal [name=code]', '000000'); await p.click('.modal .btn.primary'); await p.waitForTimeout(500);
+  check('wrong code is refused during setup', /not right/.test(await p.textContent('.modal')) && (await q1(`select count(*)::int n from auth.mfa_factors where user_id=$1 and status='verified'`, [aldo])).n === 0);
+  await p.fill('.modal [name=code]', '123 456'); await p.click('.modal .btn.primary'); await p.waitForTimeout(700);
+  check('right code turns two-step on', (await q1(`select count(*)::int n from auth.mfa_factors where user_id=$1 and status='verified'`, [aldo])).n === 1);
+  check('turning it on is written to the audit trail', (await until(`select count(*)::int n from audit_log where action='user.mfa_enabled'`, r => r.n >= 1)).n >= 1);
+
+  // fresh sign-in: password first
+  await p.evaluate(() => sessionStorage.clear()); await p.goto(BASE + 'index.html'); await p.waitForSelector('#loginForm');
+  await p.fill('[name=username]', 'aldo'); await p.fill('[name=pin]', 'aldo auditor pw1'); await p.click('button[type=submit]');
+  await p.waitForSelector('#loginForm [name=code]');
+  check('password alone leads to the code step, not the app', (await p.$$('.shell')).length === 0);
+  await p.screenshot({ path: OUT + '27-twostep-login.png' });
+  const half = await p.evaluate(async () => { const S = await import('/js/supa.js'); return S.rpc('rpc_verify_integrity').then(() => 'ALLOWED', e => e.message); });
+  check('server refuses data to a password-only session', /two-step/i.test(half), half);
+  await p.reload(); await p.waitForSelector('#loginForm [name=username]');
+  check('reloading the half-signed-in page does not sign in', (await p.$$('.shell')).length === 0);
+  await p.fill('[name=username]', 'aldo'); await p.fill('[name=pin]', 'aldo auditor pw1'); await p.click('button[type=submit]'); await p.waitForSelector('#loginForm [name=code]');
+  await p.fill('[name=code]', '111111'); await p.click('button[type=submit]'); await p.waitForTimeout(500);
+  check('wrong sign-in code is refused', /not right/.test(await p.textContent('#codeErr')) && (await p.$$('.shell')).length === 0);
+  await p.fill('[name=code]', '123456'); await p.click('button[type=submit]'); await p.waitForSelector('.shell'); await quiet();
+  check('right code signs in', /Aldo/.test(await p.textContent('body')));
+  const full = await p.evaluate(async () => { const S = await import('/js/supa.js'); return S.rpc('rpc_verify_integrity').then(r => r.ok === true ? 'ok' : 'bad', e => e.message); });
+  check('after the code the same call is allowed', full === 'ok', full);
+
+  // admin resets it (lost phone)
+  await login('admin', PW); await go('settings?tab=users');
+  await p.click('tr:has-text("aldo") [data-mfa]'); await p.waitForSelector('.modal'); await p.click('.modal .btn.danger'); await p.waitForTimeout(700);
+  check('administrator can reset a user’s two-step verification', (await q1(`select count(*)::int n from auth.mfa_factors where user_id=$1`, [aldo])).n === 0);
+  check('the reset is audited', (await until(`select count(*)::int n from audit_log where action='user.mfa_reset'`, r => r.n >= 1)).n >= 1);
+  await login('aldo', 'aldo auditor pw1');
+  check('after a reset, password sign-in works again', /Aldo/.test(await p.textContent('body')));
+
+  // idle: wall clock jumps 11 minutes (phone slept), app wakes
+  await p.evaluate(() => { const real = Date.now.bind(Date); window.__realNow = real; Date.now = () => real() + 11 * 60_000; document.dispatchEvent(new Event('visibilitychange')); });
+  await p.waitForSelector('#loginForm', { timeout: 8000 }).then(() => check('idle sign-out fires on wake even if timers were frozen', true), () => check('idle sign-out fires on wake even if timers were frozen', false));
+  await p.evaluate(() => { Date.now = window.__realNow; });
+}
+
+console.log('\nAssembly UI');
+{
+  const confirm = async () => { await p.waitForSelector('.modal'); await p.click('.modal .btn.danger, .modal .btn.primary'); await p.waitForTimeout(500); };
+  await login('tess', 'tess treasurer pw'); await go('assembly');
+  await p.click('#newBtn'); await p.waitForSelector('.modal [name=title]');
+  await p.fill('.modal [name=title]', 'Assembly this Friday'); await p.fill('.modal [name=body]', 'Please bring your passbook.'); await p.check('.modal [name=pinned]');
+  await p.click('.modal .btn.primary'); await p.waitForSelector('.notice.pinned');
+  check('treasurer posts a pinned announcement', /Assembly this Friday/.test(await p.textContent('#pane')));
+  await p.click('[data-tab=meetings]'); await p.click('#newBtn'); await p.waitForSelector('.modal [name=minutes]');
+  await p.fill('.modal [name=title]', 'December meeting'); await p.click('#allAtt'); await p.fill('.modal [name=minutes]', 'Called to order. Budget approved.');
+  await p.click('.modal .btn.primary'); await p.waitForSelector('tr.click');
+  check('meeting saved as a draft', /Draft/.test(await p.textContent('#pane')) && /December meeting/.test(await p.textContent('#pane')));
+  await p.click('tr.click'); await p.waitForSelector('[data-fin]');
+  check('drawer shows attendance and minutes', /Budget approved/.test(await p.textContent('.drawer')) && /Present \(\d+\)/.test(await p.textContent('.drawer')));
+  await p.screenshot({ path: OUT + '28-meeting.png' });
+  await p.click('[data-fin]'); await confirm(); await p.waitForSelector('tr.click');
+  check('finalising publishes the minutes', /Final/.test(await p.textContent('#pane')));
+  await p.click('tr.click'); await p.waitForSelector('.drawer');
+  check('final minutes offer no edit button', (await p.$$('.drawer [data-edit]')).length === 0);
+  await p.click('.drawer [data-close]'); await p.waitForTimeout(200);
+  await p.click('[data-tab=votes]'); await p.click('#newBtn'); await p.waitForSelector('.modal [name=q]');
+  await p.fill('.modal [name=q]', 'Raise the minimum contribution?'); await p.click('.modal .btn.primary'); await p.waitForSelector('.poll');
+  check('treasurer opens a vote; results stay hidden while open', /Results stay hidden/.test(await p.textContent('.poll')) && (await p.$$('.poll .res')).length === 0);
+
+  await login('m001', 'maria member pass');
+  await p.click('#bellBtn'); await p.waitForSelector('.modal');
+  check('member is notified of the open vote and the notice', /needs your ballot/.test(await p.textContent('.modal')) && /Assembly this Friday/.test(await p.textContent('.modal')));
+  await p.click('.modal [data-close]'); await p.waitForTimeout(150);
+  await go('assembly?tab=votes'); await p.waitForSelector('.ballot');
+  check('member sees a ballot and the secret-ballot promise', /Secret ballot/.test(await p.textContent('.poll')) && (await p.$$('.ballot input[type=radio]')).length === 3);
+  await p.screenshot({ path: OUT + '29-ballot.png' });
+  await p.click('.ballot .opt >> nth=1'); await p.click('[data-cast]'); await p.waitForSelector('[data-cast]:has-text("Change my vote")');
+  check('vote is recorded and still hidden from the member', (await p.$$('.poll .res')).length === 0 && /1 of \d+ members voted/.test(await p.textContent('.poll')));
+  check('stored ballot is Maria’s only', (await q1(`select count(*)::int n from votes`)).n === 1);
+  await p.click('[data-tab=meetings]'); await p.waitForSelector('tr.click');
+  check('member sees the final minutes only', (await p.$$('tr.click')).length === 1);
+  check('member has no create buttons', (await p.$$('#newBtn')).length === 0);
+
+  await login('tess', 'tess treasurer pw'); await go('assembly?tab=votes'); await p.click('[data-close]'); await confirm(); await p.waitForSelector('.poll .res');
+  check('closing shows the breakdown', /Most votes/.test(await p.textContent('.poll')) && /1 of \d+ members voted/.test(await p.textContent('.poll')));
+  await p.screenshot({ path: OUT + '30-results.png' });
+}
 
 const v = await q1(`select (public.rpc_verify_integrity()->>'ok') ok`).catch(() => null);
 const bal = await q1(`select sum(debit_total)::bigint d, sum(credit_total)::bigint c from account_balances`);

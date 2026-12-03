@@ -5,7 +5,7 @@ import {
   esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, moneyField, parsePesos, toast, modal, confirmDialog,
   badgeForStatus, emptyState, alertBox, fmtDate, fmtDateTime, daysBetween, download, toCSV, pesosPlain,
 } from '../ui.js';
-import { session, can, createUser, listUsers, resetPassword, setUserStatus, ROLES, CAPS } from '../auth.js';
+import { session, can, createUser, listUsers, resetPassword, resetUserMfa, setUserStatus, ROLES, CAPS } from '../auth.js';
 import { all } from '../db.js';
 import {
   getPolicy, proposePolicy, decidePolicy, listPolicyVersions, listCycles, activeCycle, createCycle, updateCycle, addMonths, closeCycle, listMembers, payDividend, socialShareOut,
@@ -290,6 +290,7 @@ async function usersTab({ pane, user, ctx }) {
         <td data-label="Username"><code>${esc(u.username)}</code></td><td data-label="Role"><span class="badge info">${esc(ROLES[u.role])}</span></td>
         <td data-label="Status">${badgeForStatus(u.status)}</td>
         <td class="acts nolabel"><div class="row"><button class="btn sm" data-pin="${u.id}">Reset password</button>
+        ${u.id !== user.id ? `<button class="btn sm" data-mfa="${u.id}" title="Remove their authenticator so they can set it up again">Reset 2-step</button>` : ''}
         ${u.id !== user.id ? `<button class="btn sm ${u.status === 'active' ? 'outline-danger' : ''}" data-st="${u.id}">${u.status === 'active' ? 'Deactivate' : 'Activate'}</button>` : '<span class="hint">You</span>'}</div></td></tr>`).join('')}</tbody></table></div></div>
     <div class="card"><div class="card-head"><h3>What each role can do</h3></div><div class="grid g4">${Object.keys(ROLES).map(r => `<div class="card tint"><b>${esc(ROLES[r])}</b><p class="hint" style="margin-top:.3rem">${ROLE_INFO[r]}</p></div>`).join('')}</div></div>`;
 
@@ -314,6 +315,11 @@ async function usersTab({ pane, user, ctx }) {
     const ok = await modal({ title: `Reset password for ${u.name}`, size: 'sm', body: `<label>New temporary password<input name="pin" required minlength="10" autocomplete="off"><span class="hint">At least 10 characters.</span></label>`,
       actions: [{ label: 'Cancel', value: false }, { label: 'Reset', kind: 'primary', onClick: async api => { await resetPassword(u.id, api.form.elements.pin.value); } }] });
     if (ok) toast('Password reset. Share it privately.', 'success');
+  }));
+  pane.querySelectorAll('[data-mfa]').forEach(b => b.addEventListener('click', async () => {
+    const u = users.find(x => x.id === b.dataset.mfa);
+    if (!await confirmDialog(`${u.name} will be able to sign in with just their password until they set up two-step verification again.`, { title: `Reset two-step verification for ${u.name}?`, confirmLabel: 'Reset', danger: true })) return;
+    try { await resetUserMfa(u.id); toast('Two-step verification reset. Ask them to set it up again.', 'success'); } catch (e) { toast(e.message, 'error'); }
   }));
   pane.querySelectorAll('[data-st]').forEach(b => b.addEventListener('click', async () => {
     const u = users.find(x => x.id === b.dataset.st); const next = u.status === 'active' ? 'inactive' : 'active';

@@ -371,3 +371,34 @@ html{-webkit-tap-highlight-color:transparent}
 }
 .t-short{display:none}
 @media (max-width:640px){.t-full{display:none}.t-short{display:inline}.topbar #cyclePill .pill{max-width:none}}
+
+/* ---------- Risk meters ---------- */
+.meter{position:relative;height:22px;border-radius:11px;background:#eef1ec;overflow:hidden;min-width:90px}
+.meter>span{position:absolute;inset:0 auto 0 0;border-radius:11px;background:linear-gradient(90deg,#1f8a65,#2fae83);transition:width .5s}
+.meter.warn>span{background:linear-gradient(90deg,#c9a24b,#e3c06c)}.meter.danger>span{background:linear-gradient(90deg,#b8372b,#d9594b)}
+.meter>b{position:relative;display:block;text-align:right;padding:0 .55rem;font:700 .74rem/22px var(--sans,Inter,system-ui);color:#16302a;mix-blend-mode:normal}
+@media print{.meter{border:1px solid #bbb}.meter>span{background:#999!important}}
+
+/* ---------- Two-step verification ---------- */
+.qr{display:grid;place-items:center;margin:.4rem 0 .8rem}
+.qr img{border:1px solid var(--line,#e3e8e2);border-radius:12px;padding:8px;background:#fff}
+.secret{display:inline-block;letter-spacing:.12em;word-break:break-all;background:#f4efe0;border-radius:6px;padding:.25rem .5rem}
+
+/* ---------- Assembly ---------- */
+.prewrap{white-space:pre-wrap}
+.notice.pinned{border-left:4px solid var(--gold,#c9a24b)}
+.notice .pin{color:var(--gold,#c9a24b);margin-right:.35rem;vertical-align:-2px}
+.attend{border:1px solid var(--line,#e3e8e2);border-radius:12px;padding:.6rem .8rem}
+.attend legend{padding:0 .4rem;font-weight:600;display:flex;gap:.6rem;align-items:center}
+.attend-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.25rem .8rem;max-height:200px;overflow:auto}
+.ballot{border:0;padding:0;margin:0}.ballot .opt{display:flex;gap:.6rem;align-items:center;padding:.65rem .8rem;border:1px solid var(--line,#e3e8e2);border-radius:10px;margin:.35rem 0;cursor:pointer;background:#fff;min-height:44px}
+.ballot .opt:has(input:checked){border-color:#1f8a65;background:#eef8f3;box-shadow:0 0 0 2px #1f8a6522}
+.res{display:grid;gap:.25rem}.res-l{display:flex;justify-content:space-between;gap:1rem}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* sidebar footer: three actions no longer squeeze the name */
+.sidebar .me{flex-wrap:wrap;row-gap:.45rem}
+.sidebar .me .who{flex:1 1 calc(100% - 52px)}
+.sidebar .me .icon-btn{flex:1 1 0;min-width:0;justify-content:center}
+.shell.collapsed .me{flex-wrap:nowrap}
+.shell.collapsed #twoStep{display:none}

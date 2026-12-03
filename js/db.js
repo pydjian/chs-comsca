@@ -11,6 +11,10 @@ export function invalidate() { cache.clear(); inflight.clear(); }
 const n = v => (v == null ? 0 : Number(v));   // bigint columns arrive as numbers; centavo totals stay far below 2^53
 
 const mappers = {
+  announcements: r => ({ id: r.id, title: r.title, body: r.body, pinned: r.pinned, expiresOn: r.expires_on, createdAt: r.created_at, archivedAt: r.archived_at }),
+  meetings: r => ({ id: r.id, title: r.title, kind: r.kind, heldOn: r.held_on, location: r.location || '', attendeeIds: r.attendee_ids || [], agenda: r.agenda || '', minutes: r.minutes || '', status: r.status, createdAt: r.created_at, updatedAt: r.updated_at, finalizedAt: r.finalized_at }),
+  polls: r => ({ id: r.id, question: r.question, description: r.description || '', options: r.options, status: r.status, closesOn: r.closes_on, meetingId: r.meeting_id, createdAt: r.created_at, closedAt: r.closed_at }),
+  votes: r => ({ pollId: r.poll_id, optionIdx: r.option_idx, castAt: r.cast_at }),
   members: r => ({ id: r.id, memberNo: r.member_no, name: r.name, contact: r.contact || '', address: r.address || '', joinedAt: r.joined_at, status: r.status, createdAt: r.created_at }),
   users: r => ({ id: r.id, username: r.username, name: r.full_name, role: r.role, memberId: r.member_id, status: r.status, createdAt: r.created_at }),
   cycles: r => ({ id: r.id, name: r.name, startDate: r.start_date, endDate: r.end_date, months: r.months, status: r.status, closedAt: r.closed_at, netIncome: r.net_income == null ? null : n(r.net_income), dividendPool: r.dividend_pool == null ? null : n(r.dividend_pool) }),
@@ -27,6 +31,10 @@ const mappers = {
 
 const loaders = {
   members: async () => (await selectAll('members', 'member_no')).map(mappers.members),
+  announcements: async () => (await selectAll('announcements', 'created_at')).map(mappers.announcements),
+  meetings: async () => (await selectAll('meetings', 'held_on')).map(mappers.meetings),
+  polls: async () => (await selectAll('polls', 'created_at')).map(mappers.polls),
+  myVotes: async () => (await selectAll('votes')).map(mappers.votes),
   users: async () => (await selectAll('profiles', 'username')).map(mappers.users),
   cycles: async () => (await selectAll('cycles', 'start_date')).map(mappers.cycles),
   savings: async () => (await selectAll('savings_transactions', 'created_at')).map(mappers.savings),

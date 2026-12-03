@@ -1,7 +1,7 @@
 /* First-run setup wizard and sign-in screen. */
 
 import { esc, toast, icon, moneyField, parsePesos, centsToInput, alertBox } from '../ui.js';
-import { login, bootstrapAdmin } from '../auth.js';
+import { completeMfaLogin, login, bootstrapAdmin } from '../auth.js';
 import { toStoredPolicy, DEFAULT_POLICY } from '../domain.js';
 import { today } from '../ledger.js';
 import { isConfigured } from '../supa.js';
@@ -186,13 +186,15 @@ export function renderLogin(root, onSuccess) {
 
   form.addEventListener('submit', async e => {
     e.preventDefault();
+    if (form.dataset.step === 'code') return;      // the code step has its own handler
     err.textContent = '';
     const data = new FormData(form);
     if (!String(data.get('username')).trim() || !data.get('pin')) { err.textContent = 'Enter your username and password.'; return; }
     const submit = form.querySelector('button[type=submit]');
     submit.disabled = true; submit.innerHTML = '<span class="spinner"></span>Signing in…';
     try {
-      const user = await login(data.get('username'), data.get('pin'));
+      let user = await login(data.get('username'), data.get('pin'));
+      if (user.mfaRequired) user = await askCode(form, user.factorId);
       toast(`Welcome, ${user.name}.`, 'success');
       location.hash = user.role === 'member' ? '#/me' : '#/dashboard';
       onSuccess();
@@ -202,5 +204,27 @@ export function renderLogin(root, onSuccess) {
       form.querySelector('[name=pin]').focus();
       submit.disabled = false; submit.textContent = 'Sign in';
     }
+  });
+}
+
+
+/** Sign-in step 2: swap the form for a code box. Resolves with the profile; rejects only if the person gives up (reload). */
+function askCode(form, factorId) {
+  return new Promise((resolve) => {
+    form.dataset.step = 'code';
+    form.innerHTML = `
+      <div class="auth-brand"><img class="seal" src="icons/logo-128.png" alt="" width="72" height="72"><h1>Two-step check</h1><small>Enter the 6-digit code from your authenticator app</small></div>
+      <label>Code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" required autofocus aria-label="6-digit code"></label>
+      <p class="err" id="codeErr" role="alert"></p>
+      <button class="btn primary lg block" type="submit">Verify</button>
+      <button class="btn block" type="button" id="codeBack">Use a different account</button>`;
+    const err = form.querySelector('#codeErr'), input = form.elements.code; input.focus();
+    form.querySelector('#codeBack').addEventListener('click', () => location.reload());
+    form.onsubmit = async ev => {
+      ev.preventDefault(); err.textContent = '';
+      const btn = form.querySelector('button[type=submit]'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Checking…';
+      try { resolve(await completeMfaLogin(factorId, input.value)); }
+      catch (ex) { err.textContent = ex.message; input.value = ''; input.focus(); btn.disabled = false; btn.textContent = 'Verify'; }
+    };
   });
 }

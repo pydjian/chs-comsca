@@ -4,9 +4,9 @@
    Device alerts use the browser Notification API and fire while the app is open or installed and running.
    True background push (phone locked, app closed) needs a server component; see README. */
 
-import { can } from './auth.js';
+import { can, mfaStatus } from './auth.js';
 import { today } from './ledger.js';
-import { byIndex } from './db.js';
+import { byIndex, all } from './db.js';
 import { activeCycle, memberStatement } from './domain.js';
 import { attentionFacts, nextInstalment, loanOverdue } from './queries.js';
 import { buildQueue } from './views/dashboard.js';
@@ -22,7 +22,7 @@ const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^
 const daysTo = d => Math.round((new Date(d + 'T00:00:00') - new Date(today() + 'T00:00:00')) / 86400000);
 
 /** Pure: a member's own facts in, notifications out. */
-export function memberNotifications({ loans, dividends, t = today() }) {
+export function memberNotifications({ loans, dividends, polls = [], myVotes = [], news = [], t = today() }) {
   const out = []; const add = (tone, ic, title, text, href) => out.push({ tone, ic, title, text, href, id: `m:${slug(title)}` });
   for (const l of loans) {
     if (l.status === 'approved') add('ok', 'landmark', 'Your loan was approved', `${money(l.principal)}. The treasurer will release the funds.`, '#/portal');
@@ -37,6 +37,11 @@ export function memberNotifications({ loans, dividends, t = today() }) {
   }
   const unpaid = dividends.filter(d => !d.paidAt && d.share > 0);
   if (unpaid.length) add('ok', 'gift', 'Dividend ready', `${money(unpaid.reduce((s, d) => s + d.share, 0))} is waiting to be paid out to you.`, '#/portal');
+  const voted = new Set(myVotes.map(v => v.pollId));
+  for (const p of polls) if (p.status === 'open' && !(p.closesOn && p.closesOn < t) && !voted.has(p.id))
+    out.push({ tone: 'warn', ic: 'circlecheck', title: 'A vote needs your ballot', text: p.question, href: '#/assembly?tab=votes', id: `v:${p.id}` });
+  for (const a of news) if (!a.archivedAt && !(a.expiresOn && a.expiresOn < t) && (a.pinned || daysTo(a.createdAt.slice(0, 10)) >= -7))
+    out.push({ tone: 'info', ic: 'megaphone', title: a.title, text: a.body.length > 90 ? a.body.slice(0, 87) + '…' : a.body, href: '#/assembly', id: `n:${a.id}` });
   return out;
 }
 
@@ -44,12 +49,15 @@ export async function loadNotifications(user) {
   if (!user) return [];
   if (user.role === 'member') {
     if (!user.memberId) return [];
-    const [stmt, dividends] = await Promise.all([memberStatement(user.memberId), byIndex('dividends', 'memberId', user.memberId).catch(() => [])]);
-    return memberNotifications({ loans: stmt.loans, dividends });
+    const [stmt, dividends, polls, myVotes, news] = await Promise.all([memberStatement(user.memberId), byIndex('dividends', 'memberId', user.memberId).catch(() => []),
+      all('polls').catch(() => []), all('myVotes').catch(() => []), all('announcements').catch(() => [])]);
+    return memberNotifications({ loans: stmt.loans, dividends, polls, myVotes, news });
   }
   const [cycle, f] = await Promise.all([activeCycle(), attentionFacts(user.id)]);
   const age = backupAgeDays(), items = [];
   if (can('user.manage') && (age === null || age > STALE_DAYS)) items.push({ tone: 'warn', ic: 'database', title: 'Back up your records', text: age === null ? 'No backup has been made on this device yet.' : `Last backup on this device was ${age} days ago.`, href: '#/settings?tab=data', id: 's:backup' });
+  const mfa = await mfaStatus();
+  if (mfa.available && !mfa.enabled) items.push({ tone: 'info', ic: 'shield', title: 'Turn on two-step verification', text: 'Protect this account with a code from your phone. Use the shield button at the bottom of the menu.', href: '', id: 's:mfa' });
   return [...items, ...buildQueue({ user, cycle, f, integrity: null }).map(i => ({ tone: i.tone, ic: i.ic, title: i.t, text: i.s, href: i.href, id: `s:${slug(i.t.replace(/\d[\d,.]*/g, '#'))}` }))];
 }
 

@@ -13,6 +13,8 @@ await db.exec(`
   create schema auth;
   create table auth.users (id uuid primary key default gen_random_uuid());
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  create table auth.mfa_factors (id uuid primary key default gen_random_uuid(), user_id uuid, status text);
+  create function auth.jwt() returns jsonb language sql stable as $$ select jsonb_build_object('aal', coalesce(nullif(current_setting('request.jwt.claim.aal', true), ''), 'aal1')) $$;
   grant usage on schema public to anon, authenticated, service_role; grant usage on schema auth to authenticated;
 `);
 const dir = path.join(here, '..', 'migrations');
@@ -274,6 +276,101 @@ await test('closed cycle accepts no more transactions until a new one starts', a
   await rpc(A1, 'rpc_start_cycle', 'Cycle 2', today, 12);
   await rpc(T, 'rpc_record_contribution', M1, 10000, 'cash', null, null, today, null, key());
 });
+
+console.log('\nAssembly: announcements, minutes, votes');
+let ANN, MEET, POLL;
+const sel = (u, sql, p = []) => as(u, sql, p).then(r => r.rows);
+await test('treasurer posts an announcement; members and staff can read it', async () => {
+  ANN = await rpc(T, 'rpc_post_announcement', 'General assembly on Friday', 'Bring your passbooks.', true, null);
+  eq((await sel(MU, `select count(*)::int n from announcements`))[0].n, 1); eq((await sel(AU, `select count(*)::int n from announcements`))[0].n, 1);
+});
+await test('members and auditors cannot post announcements', async () => {
+  await rejects(rpc(MU, 'rpc_post_announcement', 'x', 'y', false, null), /Access denied/); await rejects(rpc(AU, 'rpc_post_announcement', 'x', 'y', false, null), /Access denied/);
+});
+await test('archived and expired notices disappear for members but staff keep them', async () => {
+  const old = await rpc(T, 'rpc_post_announcement', 'Old news', 'gone soon', false, null); await rpc(T, 'rpc_archive_announcement', old);
+  const exp = await rpc(T, 'rpc_post_announcement', 'Short notice', 'expires', false, today); await su(`update announcements set expires_on = expires_on - 2 where id = $1`, [exp]);
+  eq((await sel(MU, `select count(*)::int n from announcements`))[0].n, 1); eq((await sel(T, `select count(*)::int n from announcements`))[0].n, 3);
+  await rejects(rpc(T, 'rpc_post_announcement', 'late', 'x', false, '2000-01-01'), /past/);
+});
+await test('meeting minutes: draft is editable, must have minutes to finalise, final is immutable', async () => {
+  MEET = await rpc(T, 'rpc_save_meeting', null, 'Regular meeting', 'regular', today, 'Room 4', [M1, M2], 'Agenda', null);
+  await rpc(T, 'rpc_save_meeting', MEET, 'Regular meeting', 'regular', today, 'Room 4', [M1, M2], 'Agenda', 'Called to order at 3pm.');
+  await rejects(rpc(MU, 'rpc_save_meeting', null, 'x', 'regular', today, null, [], null, 'm'), /Access denied/);
+  const blank = await rpc(T, 'rpc_save_meeting', null, 'Blank', 'special', today, null, [], null, '  ');
+  await rejects(rpc(T, 'rpc_finalize_meeting', blank), /minutes/i);
+  eq((await sel(MU, `select count(*)::int n from meetings`))[0].n, 0, 'members see drafts:');
+  await rpc(T, 'rpc_finalize_meeting', MEET);
+  eq((await sel(MU, `select count(*)::int n from meetings`))[0].n, 1, 'members see final:');
+  await rejects(rpc(T, 'rpc_save_meeting', MEET, 'Edited', 'regular', today, null, [], null, 'changed'), /Final minutes cannot be changed/);
+  await rejects(su(`delete from meetings where id = $1`, [MEET]), /cannot be deleted/);
+  await rejects(rpc(T, 'rpc_save_meeting', null, 'Future', 'regular', '2999-01-01', null, [], null, 'm'), /future/);
+});
+await test('vote options are validated', async () => {
+  await rejects(rpc(T, 'rpc_create_poll', 'Q?', null, JSON.stringify(['Only one']), null, null), /between 2 and 8/);
+  await rejects(rpc(T, 'rpc_create_poll', 'Q?', null, JSON.stringify(['Yes', ' yes ']), null, null), /different/);
+  await rejects(rpc(T, 'rpc_create_poll', 'Q?', null, JSON.stringify(['Yes', '']), null, null), /blank/);
+  await rejects(rpc(MU, 'rpc_create_poll', 'Q?', null, JSON.stringify(['Yes', 'No']), null, null), /Access denied/);
+});
+await test('secret ballot: one vote each, changeable while open, invisible to others and to staff', async () => {
+  POLL = await rpc(T, 'rpc_create_poll', 'Raise the minimum contribution?', 'From ₱50 to ₱100', JSON.stringify(['Yes', 'No', 'Abstain']), null, MEET);
+  await rpc(MU, 'rpc_cast_vote', POLL, 0); await rpc(MU, 'rpc_cast_vote', POLL, 1); await rpc(MU2, 'rpc_cast_vote', POLL, 1);
+  eq((await su(`select count(*)::int n from votes where poll_id = $1`, [POLL]))[0].n, 2, 'one ballot per member:');
+  eq((await sel(MU, `select count(*)::int n, min(option_idx) o from votes`))[0].n, 1, 'member sees only own:');
+  eq((await sel(MU, `select min(option_idx) o from votes`))[0].o, 1, 'changed choice kept:');
+  eq((await sel(T, `select count(*)::int n from votes`))[0].n, 0, 'treasurer sees ballots:');
+  eq((await sel(AU, `select count(*)::int n from votes`))[0].n, 0, 'auditor sees ballots:');
+  await rejects(rpc(T, 'rpc_cast_vote', POLL, 0), /Access denied/);
+  await rejects(rpc(MU, 'rpc_cast_vote', POLL, 7), /listed options/);
+});
+await test('while open, results show turnout only; the breakdown stays hidden', async () => {
+  const r = await rpc(MU, 'rpc_poll_results', POLL); eq(r.status, 'open'); eq(r.total_votes, 2); eq(r.counts, null);
+  eq((await rpc(T, 'rpc_poll_results', POLL)).counts, null);
+});
+await test('inactive members cannot vote', async () => {
+  const MU3 = await uid(), M3 = await rpc(T, 'rpc_create_member', 'M-003', 'Cora Dee', null, null, null); await createUser(MU3, 'cora', 'member', M3);
+  await su(`update members set status = 'inactive' where id = $1`, [M3]);
+  await rejects(rpc(MU3, 'rpc_cast_vote', POLL, 0), /active members/);
+  await su(`update members set status = 'active' where id = $1`, [M3]);
+});
+await test('closing publishes the breakdown to everyone and locks voting', async () => {
+  await rejects(rpc(MU, 'rpc_close_poll', POLL), /Access denied/);
+  await rpc(T, 'rpc_close_poll', POLL);
+  const r = await rpc(MU, 'rpc_poll_results', POLL); eq(r.status, 'closed'); eq(JSON.stringify(r.counts), '[0,2,0]'); eq(r.total_votes, 2);
+  await rejects(rpc(MU, 'rpc_cast_vote', POLL, 0), /closed/);
+});
+await test('a vote past its closing date is closed even if nobody pressed Close', async () => {
+  const P2 = await rpc(T, 'rpc_create_poll', 'Venue?', null, JSON.stringify(['Hall', 'Gym']), today, null);
+  await rpc(MU, 'rpc_cast_vote', P2, 0); await su(`update polls set closes_on = closes_on - 1 where id = $1`, [P2]);
+  await rejects(rpc(MU2, 'rpc_cast_vote', P2, 1), /closed/); eq(JSON.stringify((await rpc(MU, 'rpc_poll_results', P2)).counts), '[1,0]');
+});
+await test('audit trail records who voted, never what', async () => {
+  const rows = await su(`select detail::text d from audit_log where action = 'poll.vote'`);
+  if (!rows.length) throw new Error('no vote audit rows'); if (rows.some(r => /option/i.test(r.d))) throw new Error('choice leaked into audit');
+  eq((await su(`select count(*)::int n from audit_log where action in ('announcement.post','meeting.finalize','poll.create','poll.close')`))[0].n >= 4, true);
+});
+await test('nobody is signed in: nothing is readable', async () => { eq((await sel(NOBODY, `select count(*)::int n from polls`))[0].n, 0); });
+
+console.log('\nTwo-step verification gate');
+const aal = v => db.query(`select set_config('request.jwt.claim.aal', $1, false)`, [v]);
+await test('no factor: a password session works as before', async () => { await aal('aal1'); eq(await rpc(AU, 'app_role'), 'auditor'); });
+await test('unverified factor does not lock the account', async () => {
+  await su(`insert into auth.mfa_factors (user_id, status) values ($1, 'unverified')`, [AU]); await aal('aal1'); eq(await rpc(AU, 'app_role'), 'auditor');
+});
+await test('verified factor + password-only session sees nothing and cannot call rpc', async () => {
+  await su(`update auth.mfa_factors set status = 'verified' where user_id = $1`, [AU]); await aal('aal1');
+  eq(await rpc(AU, 'app_role'), null);
+  await rejects(rpc(AU, 'rpc_verify_integrity'), /two-step/i);
+  eq((await as(AU, `select count(*)::int n from public.profiles`)).rows[0].n, 0, 'profiles visible at aal1:');
+});
+await test('verified factor + code-checked session (aal2) works', async () => {
+  await aal('aal2'); eq(await rpc(AU, 'app_role'), 'auditor'); eq((await rpc(AU, 'rpc_verify_integrity')).ok, true);
+});
+await test('other users are unaffected by someone else\'s factor', async () => { await aal('aal1'); eq(await rpc(T, 'app_role'), 'treasurer'); });
+await test('removing the factor (admin reset) restores password sign-in', async () => {
+  await su(`delete from auth.mfa_factors where user_id = $1`, [AU]); await aal('aal1'); eq(await rpc(AU, 'app_role'), 'auditor');
+});
+await aal('');
 
 console.log('\nTamper detection');
 await test('verify_integrity detects an edited ledger entry and a deleted audit record', async () => {

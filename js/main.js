@@ -14,6 +14,8 @@ import { renderSetup, renderLogin } from './views/auth.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderPortal } from './views/portal.js';
 import { openChangePassword } from './views/account.js';
+import { renderAssembly } from './views/assembly.js';
+import { openTwoStep } from './views/twostep.js';
 import { renderSocial } from './views/social.js';
 import { renderMembers } from './views/members.js';
 import { renderCollections } from './views/collections.js';
@@ -29,6 +31,7 @@ const isStaff = u => ['admin', 'treasurer', 'auditor'].includes(u.role);
 const ROUTES = [
   { path: '#/dashboard',   label: 'Dashboard',   icon: 'dashboard', group: 'Overview',       render: renderDashboard,   allow: isStaff },
   { path: '#/me',          label: 'My Account',  icon: 'user',      group: 'Overview',       render: renderPortal,      allow: u => u.role === 'member' },
+  { path: '#/assembly',    label: 'Assembly',    icon: 'megaphone', group: 'Overview',       render: renderAssembly,    allow: u => Boolean(u) },
   { path: '#/members',     label: 'Members',     icon: 'users',     group: 'Operations',     render: renderMembers,     allow: () => can('member.manage') },
   { path: '#/collections', label: 'Collections', icon: 'banknote',  group: 'Operations',     render: renderCollections, allow: () => can('tx.post') },
   { path: '#/social',      label: 'Social Fund', icon: 'gift',      group: 'Operations',     render: renderSocial,      allow: () => can('social.view') },
@@ -40,7 +43,7 @@ const ROUTES = [
 ];
 
 const app = document.getElementById('app');
-let idleTimer = null, warnTimer = null, warnToast = null;
+let idleTimer = null, warnTimer = null, warnToast = null, lastActive = Date.now();
 let renderToken = 0;
 
 const allowedRoutes = () => { const u = session(); return u ? ROUTES.filter(r => r.allow(u)) : []; };
@@ -48,7 +51,19 @@ const homeFor = u => (u.role === 'member' ? '#/me' : '#/dashboard');
 
 /* ---------------- Idle auto-lock ---------------- */
 
+/* Timers stop while a phone sleeps or a tab is frozen, so also compare the wall clock whenever the app wakes or on a slow tick. */
+function idleExpired() { return Boolean(session()) && Date.now() - lastActive >= IDLE_LIMIT_MS; }
+function checkIdle() {
+  if (!idleExpired()) return;
+  clearTimeout(idleTimer); clearTimeout(warnTimer); warnToast?.remove(); warnToast = null;
+  logout().then(boot).then(() => toast('Signed out after 10 minutes of inactivity.', 'info'));
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkIdle(); });
+window.addEventListener('pageshow', checkIdle); window.addEventListener('focus', checkIdle);
+setInterval(checkIdle, 15_000);
+
 function resetIdleTimer() {
+  lastActive = Date.now();
   clearTimeout(idleTimer); clearTimeout(warnTimer);
   warnToast?.remove(); warnToast = null;
   if (!session()) return;
@@ -56,7 +71,7 @@ function resetIdleTimer() {
     warnToast = toast('You will be signed out in 1 minute due to inactivity.', 'warn', { action: { label: 'Stay signed in', onClick: resetIdleTimer } });
   }, IDLE_LIMIT_MS - IDLE_WARN_MS);
   idleTimer = setTimeout(() => {
-    logout().then(boot).then(() => toast('Signed out after 10 minutes of inactivity.', 'info'));
+    checkIdle();
   }, IDLE_LIMIT_MS);
 }
 ['click', 'keydown', 'touchstart', 'pointerdown'].forEach(evt =>
@@ -100,6 +115,7 @@ function buildShell() {
           <span class="avatar" aria-hidden="true">${esc(initials(user.name))}</span>
           <div class="who"><b>${esc(user.name)}</b><span>${esc(ROLES[user.role])}</span></div>
           <button class="icon-btn" id="changePw" aria-label="Change password" title="Change password">${icon('key', 18)}</button>
+          <button class="icon-btn" id="twoStep" aria-label="Two-step verification" title="Two-step verification">${icon('shield', 18)}</button>
           <button class="icon-btn" id="signOut" aria-label="Sign out" title="Sign out">${icon('logout', 18)}</button>
         </div>
       </aside>
@@ -121,6 +137,7 @@ function buildShell() {
   initInstallUI();
   initBell();
   document.getElementById('changePw').addEventListener('click', openChangePassword);
+  document.getElementById('twoStep').addEventListener('click', async () => { if (await openTwoStep()) refreshBell(); });
   paintConnectivity();
   refreshShell();
 }
@@ -174,11 +191,13 @@ function openMore(rest) {
       ${rest.map(r => `<a class="btn block" style="justify-content:flex-start" href="${r.path}" data-go>${icon(r.icon, 18)}${esc(r.label)}</a>`).join('')}
       ${installState() !== 'installed' ? `<button type="button" class="btn block" data-install style="justify-content:flex-start">${icon('download', 18)}Install app</button>` : ''}
       <button type="button" class="btn block" data-pw style="justify-content:flex-start">${icon('key', 18)}Change password</button>
+      <button type="button" class="btn block" data-2fa style="justify-content:flex-start">${icon('shield', 18)}Two-step verification</button>
       <button type="button" class="btn block outline-danger" data-out style="justify-content:flex-start">${icon('logout', 18)}Sign out</button></div>`,
     actions: [{ label: 'Close' }],
   });
   document.querySelectorAll('.modal [data-go]').forEach(a => a.addEventListener('click', () => document.querySelector('.modal [data-close]')?.click()));
   document.querySelector('.modal [data-install]')?.addEventListener('click', () => { document.querySelector('.modal [data-close]')?.click(); setTimeout(runInstall, 60); });
+  document.querySelector('.modal [data-2fa]')?.addEventListener('click', () => { document.querySelector('.modal [data-close]')?.click(); setTimeout(async () => { if (await openTwoStep()) refreshBell(); }, 60); });
   document.querySelector('.modal [data-pw]')?.addEventListener('click', () => { document.querySelector('.modal [data-close]')?.click(); setTimeout(openChangePassword, 60); });
   document.querySelector('.modal [data-out]')?.addEventListener('click', () => { document.querySelector('.modal [data-close]')?.click(); signOut(); });
 }

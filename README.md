@@ -103,3 +103,12 @@ staff accounts, use strong passwords, and keep downloaded exports secure. Supaba
 ## Backups
 
 Settings → Records & export: **Download backup** writes a sealed JSON (manifest + SHA-256 checksum), **Check a backup file** proves a saved copy is complete and unaltered (offline, nothing uploaded), and four CSV exports open in Excel. Administrators get a bell reminder when this device has no backup in 30 days.
+
+## Risk analytics, two-step verification, Assembly (migrations 0014 and 0015)
+
+Run in the Supabase SQL editor, in order: `0014_mfa_gate.sql`, then `0015_assembly.sql`. Then redeploy the `admin-users` Edge Function (it gained a `reset_mfa` action).
+
+- **Reports → Risk & collections:** ageing buckets, portfolio at risk (over 30 days), collection rate by month, and a watchlist. Read-only, computed from existing loans.
+- **Two-step verification (authenticator app):** the shield button in the sidebar (or More menu on phones). Uses Supabase Auth TOTP (Authentication → Multi-Factor must have TOTP enabled; it is by default). Migration 0014 makes the *database* refuse a password-only session for any account that has a verified authenticator, so it cannot be bypassed from the browser. Lost phone: another administrator uses Settings → Users → **Reset 2-step**. If the only administrator is locked out: Supabase dashboard → Authentication → Users → the user → remove the factor (or `delete from auth.mfa_factors where user_id = '<id>';`).
+- **Idle sign-out:** unchanged at 10 minutes, now also checked when a phone wakes or a tab returns (timers pause while a device sleeps).
+- **Assembly:** announcements, meeting minutes (draft → final, final is locked) and secret-ballot votes (one ballot per active member, changeable until closed; results hidden until the vote closes; the audit log records that someone voted, never what).

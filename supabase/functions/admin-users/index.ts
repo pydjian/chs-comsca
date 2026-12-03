@@ -1,6 +1,7 @@
 // Edge Function: admin-only user management (needs the service-role key, which must never reach the browser).
 // Deploy:  supabase functions deploy admin-users
-// Actions: { action: 'create', username, name, role, memberId?, password } | { action: 'reset_password', userId, password }
+// Actions: { action: 'reset_mfa', userId } |
+//          { action: 'create', username, name, role, memberId?, password } | { action: 'reset_password', userId, password }
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 
 const cors = {
@@ -30,6 +31,21 @@ Deno.serve(async (req) => {
     const me = { id: u.user.id };
 
     const body = await req.json();
+
+    // Lost phone: remove a user's authenticator so they can sign in with their password again and re-enrol.
+    if (body.action === 'reset_mfa') {
+      const { data: target } = await asCaller.from('profiles').select('id').eq('id', body.userId).maybeSingle();
+      if (!target) return json({ error: 'User not found.' }, 404);
+      const { data: list, error: le } = await admin.auth.admin.mfa.listFactors({ userId: body.userId });
+      if (le) return json({ error: le.message }, 400);
+      for (const f of list?.factors ?? []) {
+        const { error } = await admin.auth.admin.mfa.deleteFactor({ id: f.id, userId: body.userId });
+        if (error) return json({ error: error.message }, 400);
+      }
+      await admin.rpc('internal_audit', { p_actor: me.id, p_action: 'user.mfa_reset', p_detail: { user_id: body.userId } });
+      return json({ ok: true });
+    }
+
     const password = String(body.password ?? '');
     if (password.length < 10) return json({ error: 'Password must be at least 10 characters.' }, 400);
 

@@ -6,8 +6,8 @@ import { resetLedgerCache } from './ledger.js';
 
 export const ROLES = { admin: 'Administrator', treasurer: 'Treasurer', auditor: 'Auditor', member: 'Member' };
 export const CAPS = {
-  admin: ['user.manage', 'policy.manage', 'cycle.manage', 'member.manage', 'tx.post', 'loan.prepare', 'loan.approve', 'report.view', 'audit.view', 'integrity.verify', 'social.view', 'social.manage', 'social.shareout'],
-  treasurer: ['member.manage', 'tx.post', 'loan.prepare', 'loan.approve', 'report.view', 'integrity.verify', 'social.view', 'social.manage'],
+  admin: ['assembly.manage', 'user.manage', 'policy.manage', 'cycle.manage', 'member.manage', 'tx.post', 'loan.prepare', 'loan.approve', 'report.view', 'audit.view', 'integrity.verify', 'social.view', 'social.manage', 'social.shareout'],
+  treasurer: ['assembly.manage', 'member.manage', 'tx.post', 'loan.prepare', 'loan.approve', 'report.view', 'integrity.verify', 'social.view', 'social.manage'],
   auditor: ['report.view', 'audit.view', 'integrity.verify', 'social.view'],
   member: ['self.view', 'loan.request'],
 };
@@ -30,21 +30,85 @@ export async function restoreSession() {
   const c = await sb();
   const { data } = await c.auth.getSession();
   if (!data?.session) return null;
+  if ((await assurance(c)).pending) { await c.auth.signOut().catch(() => {}); return null; }   // password-only session of a two-step account
   const p = await loadProfile(data.session.user.id).catch(() => null);
   if (!p || p.status !== 'active') { await c.auth.signOut().catch(() => {}); return null; }
   current = p; return current;
 }
 export function touchSession() { /* idle timeout is enforced in main.js; tokens refresh themselves */ }
 
-export async function login(username, password) {
-  const c = await sb();
-  const { data, error } = await c.auth.signInWithPassword({ email: emailFor(username), password });
-  if (error) throw new Error(/invalid login|credentials/i.test(error.message) ? 'Wrong username or password.' : friendly(error).message);
-  const p = await loadProfile(data.user.id).catch(() => null);
+/** Two-step state of the current session: `pending` = the account has an authenticator but this session has not passed the code check. */
+async function assurance(c) {
+  try {
+    const { data } = await c.auth.mfa.getAuthenticatorAssuranceLevel();
+    const pending = data?.nextLevel === 'aal2' && data?.currentLevel !== 'aal2';
+    let factorId = null;
+    if (pending) { const f = await c.auth.mfa.listFactors(); factorId = (f.data?.totp || []).find(x => x.status === 'verified')?.id || null; }
+    return { pending, factorId };
+  } catch { return { pending: false, factorId: null }; }   // MFA not available on this project: behave exactly as before
+}
+
+async function finishLogin(c, userId) {
+  const p = await loadProfile(userId).catch(() => null);
   if (!p) { await c.auth.signOut(); throw new Error('This account is not set up for the association. Ask the administrator.'); }
   if (p.status !== 'active') { await c.auth.signOut(); throw new Error('This account is deactivated. Ask the administrator.'); }
   current = p; invalidate(); resetLedgerCache(); return p;
 }
+
+/** Returns the signed-in profile, or { mfaRequired: true, factorId } when the account needs its authenticator code. */
+export async function login(username, password) {
+  const c = await sb();
+  const { data, error } = await c.auth.signInWithPassword({ email: emailFor(username), password });
+  if (error) throw new Error(/invalid login|credentials/i.test(error.message) ? 'Wrong username or password.' : friendly(error).message);
+  const a = await assurance(c);
+  if (a.pending) {
+    if (!a.factorId) { await c.auth.signOut(); throw new Error('Two-step verification is set up but could not be loaded. Try again, or ask the administrator to reset it.'); }
+    return { mfaRequired: true, factorId: a.factorId };
+  }
+  return finishLogin(c, data.user.id);
+}
+
+/** Second step of sign-in: check the 6-digit code from the authenticator app. */
+export async function completeMfaLogin(factorId, code) {
+  const c = await sb();
+  const { error } = await c.auth.mfa.challengeAndVerify({ factorId, code: String(code).replace(/\s/g, '') });
+  if (error) { if (/invalid|expired|code/i.test(error.message)) throw new Error('That code is not right or has expired. Enter the current code from your authenticator app.'); throw friendly(error); }
+  const { data } = await c.auth.getUser();
+  return finishLogin(c, data.user.id);
+}
+
+/* ---------------- Two-step verification (authenticator app) ---------------- */
+export async function mfaStatus() {
+  try {
+    const c = await sb(); const f = await c.auth.mfa.listFactors();
+    const v = (f.data?.totp || []).find(x => x.status === 'verified');
+    return { available: true, enabled: Boolean(v), factorId: v?.id || null };
+  } catch { return { available: false, enabled: false, factorId: null }; }
+}
+export async function mfaEnroll() {
+  const c = await sb();
+  // Clear abandoned half-finished enrolments first, otherwise Supabase refuses a second one.
+  const f = await c.auth.mfa.listFactors();
+  for (const x of (f.data?.all || []).filter(x => x.status === 'unverified')) await c.auth.mfa.unenroll({ factorId: x.id }).catch(() => {});
+  const { data, error } = await c.auth.mfa.enroll({ factorType: 'totp', friendlyName: `CoMSCA ${new Date().toISOString().slice(0, 10)}` });
+  if (error) throw friendly(error);
+  return { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret };
+}
+export async function mfaConfirmEnroll(factorId, code) {
+  const c = await sb();
+  const { error } = await c.auth.mfa.challengeAndVerify({ factorId, code: String(code).replace(/\s/g, '') });
+  if (error) throw new Error('That code is not right or has expired. Enter the current code from your authenticator app.');
+  try { await rpc('rpc_log_mfa_change', { p_enabled: true }); } catch { /* audit note is best-effort */ }
+}
+export async function mfaCancelEnroll(factorId) { const c = await sb(); await c.auth.mfa.unenroll({ factorId }).catch(() => {}); }
+export async function mfaDisable(factorId) {
+  const c = await sb(); const { error } = await c.auth.mfa.unenroll({ factorId });
+  if (error) throw friendly(error);
+  try { await rpc('rpc_log_mfa_change', { p_enabled: false }); } catch { /* audit note is best-effort */ }
+}
+/** Administrator: remove another user's authenticator (lost phone). */
+export async function resetUserMfa(userId) { return callFunction('admin-users', { action: 'reset_mfa', userId }); }
+
 export async function logout() {
   current = null; invalidate(); resetLedgerCache();
   try { const c = await sb(); await c.auth.signOut(); } catch { /* already signed out */ }
