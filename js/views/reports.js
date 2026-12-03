@@ -1,7 +1,7 @@
 /* Reports: period selector + tabs. Read-only; every figure comes from the ledger or domain read-models. */
 
 import {
-  esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, emptyState, fmtDate, toCSV, download, pesosPlain,
+  esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, emptyState, fmtDate, toCSV, download, pesosPlain, printPage,
   paginate, pageSize, pagerHtml, bindPager, debounce, alertBox, badgeForStatus,
 } from '../ui.js';
 import { getPolicy, listCycles, activeCycle, listMembers, listSavings, listLoans, loanOutstanding } from '../domain.js';
@@ -34,7 +34,7 @@ export async function renderReports(mount, ctx) {
     <div id="pane" class="stack"></div>`;
   bindTabs(mount, id => { R.tab = id; R.page = 1; R.q = ''; renderReports(mount, ctx); });
   mount.querySelector('#period').addEventListener('change', e => { R.cycleId = e.target.value; R.page = 1; renderReports(mount, ctx); });
-  mount.querySelector('#print').addEventListener('click', () => window.print());
+  mount.querySelector('#print').addEventListener('click', () => printPage());
 
   const pane = mount.querySelector('#pane');
   const env = { policy, cycle, members, pane };

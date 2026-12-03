@@ -219,6 +219,23 @@ function openOverlay(el, { onClose }) {
 }
 
 /**
+ * printPage() prints what the user is looking at and nothing else.
+ *  - A drawer or dialog is open: only that overlay prints, not the page underneath it (otherwise a statement, loan form or
+ *    receipt comes out with the whole Members/Loans list in front of it).
+ *  - printPage(node): prints only a copy of that element (e.g. a receipt inside a page).
+ *  - Otherwise the page prints, minus the sidebar, top bar and anything marked .no-print.
+ */
+export function printPage(node = null) {
+  const b = document.body; let sheet = null;
+  if (node) { sheet = document.createElement('div'); sheet.id = 'print-sheet'; sheet.appendChild(node.cloneNode(true)); b.appendChild(sheet); b.classList.add('print-sheet'); }
+  else if (overlayStack.length) b.classList.add('print-overlay');
+  const done = () => { b.classList.remove('print-sheet', 'print-overlay'); sheet?.remove(); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  window.print();
+  if (!('onafterprint' in window)) done();
+}
+
+/**
  * modal({ title, subtitle, body, actions, size })
  * onOpen(api) runs once the dialog is in the DOM (wire pickers, live previews).
  * action: { label, kind, value, onClick(api) } — onClick may throw (message shown inline)

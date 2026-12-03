@@ -1,6 +1,6 @@
 /* Assembly: announcements, meeting minutes and secret-ballot votes. Everyone signed in reads; admins and treasurers write. */
 
-import { esc, icon, pageHeader, tabsHtml, bindTabs, emptyState, modal, drawer, toast, confirmDialog, alertBox, fmtDate, badgeForStatus } from '../ui.js';
+import { esc, icon, pageHeader, tabsHtml, bindTabs, emptyState, modal, drawer, printPage, toast, confirmDialog, alertBox, fmtDate, badgeForStatus } from '../ui.js';
 import { can, session } from '../auth.js';
 import { rpc } from '../supa.js';
 import { all, invalidate } from '../db.js';
@@ -87,7 +87,7 @@ async function openMeeting(m, manage, mount, ctx) {
       <section><h4>Present (${present.length})</h4><p>${present.length ? present.map(esc).join(', ') : '<span class="hint">Attendance not recorded.</span>'}</p></section></div>`,
     footer: `${manage && m.status === 'draft' ? `<button class="btn" data-edit>${icon('edit', 16)}Edit</button><button class="btn primary" data-fin>${icon('check', 16)}Finalise minutes</button>` : ''}<button class="btn" data-print>${icon('printer', 16)}Print</button>`,
   });
-  dr.foot.querySelector('[data-print]').addEventListener('click', () => window.print());
+  dr.foot.querySelector('[data-print]').addEventListener('click', () => printPage());
   dr.foot.querySelector('[data-edit]')?.addEventListener('click', () => { dr.close(); editMeeting(m, mount, ctx); });
   dr.foot.querySelector('[data-fin]')?.addEventListener('click', async () => {
     if (!await confirmDialog('Final minutes are locked: nobody can change them afterwards, and every member will be able to read them.', { title: 'Finalise these minutes?', confirmLabel: 'Finalise' })) return;

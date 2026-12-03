@@ -435,3 +435,12 @@ html{-webkit-tap-highlight-color:transparent}
   .loan-form .lf-grid{grid-template-columns:1fr 1fr}.lf-sigs{grid-template-columns:repeat(3,1fr)}
   .lf-sig b{min-height:1.6em}
 }
+
+/* ---------- Print: only what was asked for ---------- */
+#print-sheet{display:none}
+@media print{
+  body.print-overlay #app{display:none!important}
+  body.print-sheet #app,body.print-sheet #modal-root{display:none!important}
+  body.print-sheet #print-sheet{display:block;max-width:560px;margin:0 auto}
+  body.print-sheet #print-sheet .receipt{border:1px solid #bbb;padding:1rem;border-radius:8px}
+}

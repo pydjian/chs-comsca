@@ -5,7 +5,7 @@
 import {
   esc, money, icon, pageHeader, tabsHtml, bindTabs, segmented, moneyField, parsePesos, centsToInput, toast, modal,
   confirmDialog, memberPicker, badgeForStatus, emptyState, paginate, pageSize, pagerHtml, bindPager, debounce, fmtDate,
-  alertBox, toCSV, download, pesosPlain, kpi,
+  alertBox, toCSV, download, pesosPlain, kpi, printPage,
 } from '../ui.js';
 import { getPolicy, activeCycle, listMembers, listSavings, recordContribution, recordWithdrawal, listSocialContributions, recordSocialContribution } from '../domain.js';
 import { today } from '../ledger.js';
@@ -484,7 +484,7 @@ function showReceipt(pane, { doc, member, before, onAgain }) {
           <dt>Receipt no.</dt><dd><code>${esc(doc.id.slice(0, 8).toUpperCase())}</code></dd></dl></div>
       <div class="row" style="justify-content:flex-end"><button class="btn" id="rcPrint">${icon('printer', 16)}Print</button><button class="btn primary" id="rcAgain">Record another</button></div>
     </div>`;
-  pane.querySelector('#rcPrint').addEventListener('click', () => window.print());
+  pane.querySelector('#rcPrint').addEventListener('click', () => printPage(pane.querySelector('.receipt')));
   pane.querySelector('#rcAgain').addEventListener('click', onAgain);
 }
 

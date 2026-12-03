@@ -2,7 +2,7 @@
    The code is a SHA-256 fingerprint of the figures shown. Regenerating the statement later gives the same code only
    if the underlying records are unchanged, so an officer can check a printed copy. It is a checksum, not a signature. */
 
-import { esc, money, icon, drawer, fmtDate, badgeForStatus, toCSV, download, pesosPlain, initials } from './ui.js';
+import { esc, money, icon, drawer, printPage, fmtDate, badgeForStatus, toCSV, download, pesosPlain, initials } from './ui.js';
 import { memberStatement, getPolicy, loanOutstanding, listSocialContributions } from './domain.js';
 import { byIndex } from './db.js';
 import { sha256Hex } from './crypto.js';
@@ -61,7 +61,7 @@ export async function openStatement(memberId) {
     body: statementHtml(d, code),
     footer: `<button class="btn primary" data-print>${icon('printer', 16)}Print / save as PDF</button><button class="btn" data-csv>${icon('download', 16)}CSV</button>`,
   });
-  dr.foot.querySelector('[data-print]').addEventListener('click', () => window.print());
+  dr.foot.querySelector('[data-print]').addEventListener('click', () => printPage());
   dr.foot.querySelector('[data-csv]').addEventListener('click', () => download(`statement-${d.member.memberNo}-${today()}.csv`, toCSV(d.ledger, [
     { label: 'Date', value: r => r.date }, { label: 'Type', value: r => r.type }, { label: 'Amount', value: r => pesosPlain(r.amount) },
     { label: 'Balance', value: r => pesosPlain(r.balance) }, { label: 'Method', value: r => r.method }, { label: 'Reference', value: r => r.ref || '' },

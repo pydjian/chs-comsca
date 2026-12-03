@@ -297,6 +297,14 @@ console.log('\nImport, payroll export, statements, notifications');
   await p.screenshot({ path: OUT + '31-loan-form.png' });
   await p.click('.drawer [data-close]'); await p.waitForTimeout(250);
 
+  await go('members'); await p.click('tr.click'); await p.waitForSelector('[data-stmt]'); await p.click('[data-stmt]'); await p.waitForSelector('.statement code');
+  await p.evaluate(() => { window.print = () => { window.__printed = { overlay: document.body.classList.contains('print-overlay') }; }; });
+  await p.click('.drawer [data-print]');
+  check('printing a drawer hides the page behind it', (await p.evaluate(() => window.__printed))?.overlay === true);
+  await p.emulateMedia({ media: 'print' });
+  check('print media: page is hidden, statement is shown', await p.evaluate(() => { document.body.classList.add('print-overlay'); const r = getComputedStyle(document.getElementById('app')).display === 'none' && document.querySelector('.statement').offsetHeight > 0; document.body.classList.remove('print-overlay'); return r; }));
+  await p.emulateMedia({ media: 'screen' }); await p.click('.drawer [data-close]'); await p.waitForTimeout(250);
+
   await go('dashboard'); check('bell is visible in the top bar', await p.isVisible('#bellBtn'));
   await p.click('#bellBtn'); await p.waitForSelector('.modal');
   check('bell opens the notification list', /Notifications/.test(await p.textContent('.modal h3')) && (await p.$$('.modal .queue li, .modal .empty')).length >= 1);

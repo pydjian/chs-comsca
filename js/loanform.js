@@ -3,7 +3,7 @@
    is not tied to a request. Signatories are the Chairman, the Record-keeper and the Treasurer. Their printed names are optional and
    remembered on this device only (the app has no "chairman" account, so we do not pretend to know who holds the office). */
 
-import { esc, money, icon, drawer, fmtDate, parsePesos, moneyField } from './ui.js';
+import { esc, money, icon, drawer, printPage, fmtDate, parsePesos, moneyField } from './ui.js';
 import { memberStatement, getPolicy, buildSchedule, addMonths, listMembers } from './domain.js';
 import { today } from './ledger.js';
 
@@ -105,6 +105,6 @@ export async function openLoanForm({ memberId, loan = null, amount = null, term 
     sigStore.set(state.names); paint();
   };
   root.addEventListener('input', read); paint();
-  dr.foot.querySelector('[data-print]').addEventListener('click', () => window.print());
+  dr.foot.querySelector('[data-print]').addEventListener('click', () => printPage());
   return dr;
 }

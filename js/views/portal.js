@@ -5,7 +5,7 @@ import { openStatement } from '../statement.js';
 import { openLoanForm } from '../loanform.js';
 import {
   esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, badgeForStatus, emptyState, fmtDate, alertBox,
-  drawer, toCSV, download, pesosPlain, parsePesos, centsToInput, moneyField, initials, modal, toast,
+  drawer, printPage, toCSV, download, pesosPlain, parsePesos, centsToInput, moneyField, initials, modal, toast,
 } from '../ui.js';
 import { memberStatement, getPolicy, buildSchedule, activeCycle, loanOutstanding, createLoan, mySocialFund } from '../domain.js';
 import { byIndex, get, uid } from '../db.js';
@@ -155,7 +155,7 @@ export async function renderPortal(mount, ctx) {
   bindTabs(mount, id => { tab = id; renderPortal(mount, ctx); });
   mount.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.goto; renderPortal(mount, ctx); }));
   mount.querySelector('[data-full]')?.addEventListener('click', () => openStatement(user.memberId));
-  mount.querySelectorAll('[data-print]').forEach(b => b.addEventListener('click', () => window.print()));
+  mount.querySelectorAll('[data-print]').forEach(b => b.addEventListener('click', () => printPage()));
   mount.querySelectorAll('[data-csv]').forEach(b => b.addEventListener('click', () => {
     download(`statement-${m.memberNo}-${today()}.csv`, toCSV(stmt.ledger, [
       { label: 'Date', value: r => r.date }, { label: 'Type', value: r => r.type },

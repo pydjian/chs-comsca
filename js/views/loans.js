@@ -5,7 +5,7 @@
 import {
   esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, segmented, moneyField, parsePesos, centsToInput, toast, modal,
   confirmDialog, memberPicker, badgeForStatus, emptyState, paginate, pageSize, pagerHtml, bindPager, debounce, fmtDate, alertBox,
-  drawer, toCSV, download, pesosPlain,
+  drawer, printPage, toCSV, download, pesosPlain,
 } from '../ui.js';
 import { can } from '../auth.js';
 import { openLoanForm } from '../loanform.js';
@@ -266,7 +266,7 @@ export async function renderLoans(mount, ctx) {
         <button class="btn" data-print>${icon('printer', 16)}Print</button>`,
     });
     d.foot.querySelector('[data-lform]')?.addEventListener('click', () => { d.close(); openLoanForm({ memberId: loan.memberId, loan }); });
-    d.foot.querySelector('[data-print]').addEventListener('click', () => window.print());
+    d.foot.querySelector('[data-print]').addEventListener('click', () => printPage());
     d.body.querySelector('[data-revpay]')?.addEventListener('click', async e => {
       const rp = reps.find(x => x.id === e.currentTarget.dataset.revpay); let done = false;
       await modal({ title: 'Reverse this payment?', size: 'sm', subtitle: `${money(rp.amount)} received ${fmtDate(rp.date)}`,
