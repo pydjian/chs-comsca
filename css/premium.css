@@ -23,7 +23,7 @@ a{color:var(--brand-2)}
 /* ---------- Boot splash ---------- */
 .boot{background:radial-gradient(700px 420px at 50% 30%,#13684c55,transparent 70%),linear-gradient(160deg,#0b4636,#05261c);color:#cfe3d9;gap:1.1rem}
 .boot p{letter-spacing:.14em;text-transform:uppercase;font-size:.72rem;font-weight:600;opacity:.8}
-.boot-logo{background:#fff;border-radius:50%;padding:9px;box-shadow:0 0 0 3px #c9a24b99,0 0 0 10px #ffffff10,0 24px 50px -16px #000c;animation:bootpulse 2.2s ease-in-out infinite}
+.boot-logo{background:none;border-radius:0;padding:0;filter:drop-shadow(0 18px 28px #000a) drop-shadow(0 0 22px #c9a24b44);animation:bootpulse 2.2s ease-in-out infinite}
 .boot .spinner{border-color:#ffffff22;border-top-color:var(--gold-3);width:26px;height:26px}
 .boot .err{color:#ffb9b0}
 @keyframes bootpulse{0%,100%{transform:scale(1);box-shadow:0 0 0 3px #c9a24b99,0 0 0 10px #ffffff10,0 24px 50px -16px #000c}50%{transform:scale(1.04);box-shadow:0 0 0 3px #e8cf8f,0 0 0 18px #ffffff08,0 24px 50px -16px #000c}}
@@ -31,7 +31,7 @@ a{color:var(--brand-2)}
 /* ---------- Auth: split screen on desktop ---------- */
 .auth-wrap{background:radial-gradient(900px 500px at 50% -10%,#13684c22,transparent),var(--bg)}
 .auth-card{border-radius:20px;box-shadow:var(--shadow-lg);border-color:#e9eee8;animation:authIn .6s var(--ease) both}
-.seal{background:#fff;border-radius:50%;padding:5px;box-shadow:0 0 0 2px var(--gold),0 12px 24px -12px #0a3d2f99;width:80px;height:80px}
+.seal{background:none;border-radius:0;padding:0;filter:drop-shadow(0 8px 12px #0a3d2f66);width:80px;height:80px}
 .auth-brand h1{font-size:1.65rem}
 @keyframes authIn{from{opacity:0;transform:translateY(14px) scale(.985)}}
 @media (min-width:980px){
@@ -39,8 +39,8 @@ a{color:var(--brand-2)}
   .auth-wrap::before{box-sizing:border-box;position:sticky;top:0;height:100vh;height:100dvh;align-self:start;content:"Every peso recorded,\A verified and shared fairly.";white-space:pre-line;display:flex;align-items:flex-end;padding:3.5rem;
     font-family:var(--serif);font-size:2.1rem;line-height:1.25;color:#f4efe0;letter-spacing:-.01em;
     background:
-      url('../icons/logo.png') 50% calc(38vh - 100px)/200px 200px no-repeat,
-      radial-gradient(circle at 50% 38vh,#ffffff 0 112px,#c9a24b 113px 116px,#ffffff14 117px 170px,transparent 171px),
+      url('../icons/logo.png') 50% calc(38vh - 130px)/260px 260px no-repeat,
+      radial-gradient(circle at 50% 38vh,#c9a24b38 0 130px,#c9a24b14 131px 190px,transparent 230px),
       radial-gradient(520px 320px at 90% 0,#c9a24b33,transparent 70%),
       radial-gradient(circle at 15% 105%,#ffffff0d 0 260px,transparent 261px),
       linear-gradient(165deg,#0d5240 0%,#08362a 55%,#05261c 100%)}
@@ -52,7 +52,7 @@ a{color:var(--brand-2)}
 .sidebar{background:radial-gradient(420px 260px at 0 0,#13684c66,transparent 70%),linear-gradient(185deg,#0b4636 0%,#072f24 55%,#05261c 100%);padding:1.1rem .8rem;border-right:1px solid #ffffff10}
 .brand{padding:.35rem .5rem 1.1rem;gap:.75rem;border-bottom:0;position:relative}
 .brand::after{content:"";position:absolute;left:.5rem;right:.5rem;bottom:0;height:1px;background:linear-gradient(90deg,#c9a24b,#c9a24b44 60%,transparent)}
-.brand .mark{width:44px;height:44px;background:#fff;border-radius:50%;padding:3px;box-shadow:0 0 0 2px #c9a24bcc,0 8px 16px -8px #000b}
+.brand .mark{width:44px;height:44px;background:none;border-radius:0;padding:0;filter:drop-shadow(0 4px 6px #000a)}
 .brand b{font-family:var(--serif);font-size:1.12rem;letter-spacing:.01em;font-weight:600}
 .brand span{font-size:.72rem;opacity:.7;letter-spacing:.02em}
 .nav-label{color:#8fb2a3;letter-spacing:.14em;font-size:.64rem;padding:1.1rem .85rem .35rem}
@@ -71,7 +71,7 @@ a{color:var(--brand-2)}
 /* ---------- Top bar & mobile nav ---------- */
 .topbar{background:rgba(255,255,255,.72);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px);border-bottom:1px solid #e3e8e2cc}
 .topbar .brand-m{font-family:var(--serif);font-weight:600}
-.topbar .brand-m .mark{background:#fff;border-radius:50%;padding:2px;box-shadow:0 0 0 1.5px var(--gold)}
+.topbar .brand-m .mark{background:none;border-radius:0;padding:0;filter:drop-shadow(0 2px 3px #0006)}
 .pill{border-radius:999px;box-shadow:0 1px 2px rgba(16,32,26,.04)}
 .pill .dot{box-shadow:0 0 0 0 #1b7a4f66;animation:pulseDot 2.4s infinite}
 @keyframes pulseDot{0%{box-shadow:0 0 0 0 #1b7a4f66}70%{box-shadow:0 0 0 7px #1b7a4f00}100%{box-shadow:0 0 0 0 #1b7a4f00}}
@@ -107,7 +107,7 @@ a{color:var(--brand-2)}
 .hero::before{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 35%,#ffffff1c 50%,transparent 65%);transform:translateX(-120%);pointer-events:none}
 .enter .hero::before{animation:sheen 1.6s .5s var(--ease) 1 both}
 @keyframes sheen{to{transform:translateX(120%)}}
-.hero::after{content:"";position:absolute;right:-34px;bottom:-34px;width:190px;height:190px;background:url('../icons/logo.png') center/contain no-repeat;opacity:.1;filter:grayscale(.3);pointer-events:none}
+.hero::after{content:"";position:absolute;right:-34px;bottom:-34px;width:190px;height:190px;background:url('../icons/logo-flat.png') center/contain no-repeat;opacity:.1;filter:grayscale(.3);pointer-events:none}
 .hero>*{position:relative;z-index:1}
 .hero-label{font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:#bfd8cb;display:flex;align-items:center;gap:.5rem}
 .hero-label::before{content:"";width:18px;height:2px;background:var(--gold);border-radius:2px}
@@ -304,7 +304,7 @@ td.num,th.num{font-feature-settings:'tnum'}
 /* ---------- Install banner ---------- */
 .install-banner{position:fixed;z-index:60;right:1.25rem;bottom:1.25rem;width:min(400px,calc(100vw - 2rem));display:grid;grid-template-columns:auto 1fr;gap:.75rem 1rem;align-items:center;
   background:#fff;border:1px solid #e3e8e2;border-radius:18px;padding:1rem;box-shadow:var(--shadow-lg);animation:toastIn .5s var(--ease) both}
-.install-banner img{border-radius:50%;box-shadow:0 0 0 2px var(--gold)}
+.install-banner img{filter:drop-shadow(0 3px 5px #0a3d2f55)}
 .install-banner .ib-text b{display:block;font-family:var(--serif);font-size:1.05rem}
 .install-banner .ib-text span{font-size:.82rem;color:var(--muted);line-height:1.35;display:block}
 .install-banner .ib-acts{grid-column:1/-1;display:flex;gap:.5rem;justify-content:flex-end}
