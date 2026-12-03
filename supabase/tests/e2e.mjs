@@ -316,6 +316,27 @@ check('audit page shows intact chains', /All integrity checks passed/.test(await
 await go('reports'); await p.screenshot({ path: OUT + '16-reports.png' });
 await login('admin', PW); await go('settings?tab=data'); await p.click('#verify'); await p.waitForTimeout(1200); await p.screenshot({ path: OUT + '17-data.png' });
 check('integrity check from Settings passes', /All good/.test(await p.textContent('#vr')));
+console.log('\nBackup & verify');
+{
+  const read = async d => { let b = ''; for await (const c of await d.createReadStream()) b += c; return b; };
+  await p.waitForSelector('#plain');
+  check('backup badge says none yet', /No backup yet/.test(await p.textContent('#bkAge')));
+  const [d1] = await Promise.all([p.waitForEvent('download', { timeout: 8000 }).catch(async e => { console.log('TOASTS:', await p.textContent('.toasts').catch(() => '?'), errs.slice(-3)); throw e; }), (async () => { await p.click('#plain'); await p.waitForSelector('.modal .btn.danger, .modal .btn.primary'); await p.click('.modal .btn.danger, .modal .btn.primary'); })()]);
+  const text = await read(d1); const doc = JSON.parse(text);
+  check('backup has manifest, counts and checksum', doc.manifest?.checksum?.length === 64 && doc.manifest.counts.members >= 12 && doc.manifest.counts.journal > 0);
+  check('backup badge updates after download', /Last:/.test(await p.textContent('#bkAge')));
+  await p.setInputFiles('#bkFile', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+  await p.waitForSelector('#bkOut .alert, #bkOut [class*=alert]');
+  check('untouched backup verifies as intact', /intact/.test(await p.textContent('#bkOut')), await p.textContent('#bkOut'));
+  doc.data.savings[0].amount += 100;
+  await p.setInputFiles('#bkFile', { name: 'b2.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(doc)) });
+  await p.waitForFunction(() => /checksum does not match/.test(document.querySelector('#bkOut')?.textContent || ''), null, { timeout: 5000 }).then(() => check('tampered backup is detected', true), () => check('tampered backup is detected', false));
+  const [d2] = await Promise.all([p.waitForEvent('download'), p.click('[data-csv=ledger]')]);
+  check('ledger CSV export has debit and credit columns', /Debit,Credit/.test(await read(d2)));
+  await go('dashboard'); await p.click('#bellBtn'); await p.waitForSelector('.modal');
+  check('backup reminder disappears after a backup', !/Back up your records/.test(await p.textContent('.modal')));
+  await p.click('.modal [data-close]'); await p.waitForTimeout(150);
+}
 await go('dashboard'); await p.screenshot({ path: OUT + '18-dash.png', fullPage: true });
 await p.setViewportSize({ width: 390, height: 800 }); await go('dashboard'); check('mobile: Install app pill is in the top bar', await p.isVisible('#installPill')); await p.screenshot({ path: OUT + '19-mobile-dash.png' });
 console.log('\nMobile sweep (390px)');

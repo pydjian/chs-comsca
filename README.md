@@ -99,3 +99,7 @@ staff accounts, use strong passwords, and keep downloaded exports secure. Supaba
 - **Bell (top bar):** a list of what needs you. Staff see the same queue as the dashboard; members see their own loan and dividend reminders. "Device alerts" shows a notice for urgent items while the app is open or installed. Phone-locked or app-closed push is **not** included: it needs a server component (a Supabase Edge Function on a schedule plus Web Push keys).
 - **Statements:** Members → a member → Statement (and My Account → Statement → Full statement). Print or save as PDF. The verification code is a checksum of the figures; it matches only if the records are unchanged.
 - **Collections → Import & export:** paste or upload a CSV (`member_no, amount, date, method, reference, social_fund`), review the preview, then post. The same tab downloads a payroll deduction list for any month.
+
+## Backups
+
+Settings → Records & export: **Download backup** writes a sealed JSON (manifest + SHA-256 checksum), **Check a backup file** proves a saved copy is complete and unaltered (offline, nothing uploaded), and four CSV exports open in Excel. Administrators get a bell reminder when this device has no backup in 30 days.

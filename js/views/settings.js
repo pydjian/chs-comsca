@@ -1,8 +1,9 @@
 /* Settings: Policy · Cycles & share-out · Users · Data & backup. Tabs are shown per capability. */
 
+import { buildBackup, verifyBackup, recordBackup, lastBackup, backupAgeDays, STALE_DAYS } from '../backup.js';
 import {
   esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, moneyField, parsePesos, toast, modal, confirmDialog,
-  badgeForStatus, emptyState, alertBox, fmtDate, fmtDateTime, daysBetween, download,
+  badgeForStatus, emptyState, alertBox, fmtDate, fmtDateTime, daysBetween, download, toCSV, pesosPlain,
 } from '../ui.js';
 import { session, can, createUser, listUsers, resetPassword, setUserStatus, ROLES, CAPS } from '../auth.js';
 import { all } from '../db.js';
@@ -331,9 +332,15 @@ async function dataTab({ pane, user, ctx }) {
     <div class="card"><div class="card-head"><h3>Integrity check</h3></div>
       <p class="hint" style="margin-bottom:.8rem">Re-computes every hash link and balance in the ledger and audit trail and compares the sub-ledgers with the general ledger.</p>
       <div id="vr"></div><button class="btn primary" id="verify">${icon('shield', 16)}Run integrity check</button></div>
-    <div class="card"><div class="card-head"><h3>Download a copy</h3></div>
-      <p class="hint" style="margin-bottom:.8rem">A readable snapshot of all records for your own safekeeping or for an external auditor. It contains personal data of members: store it securely and share it only with those who need it.</p>
-      <button class="btn" id="plain">${icon('download', 16)}Download all records (JSON)</button></div>`;
+    <div class="card stack"><div class="card-head"><h3>Backup</h3><span class="badge ${backupAgeDays() === null || backupAgeDays() > STALE_DAYS ? 'warn' : 'ok'}" id="bkAge">${backupAgeDays() === null ? 'No backup yet on this device' : `Last: ${fmtDate(lastBackup().slice(0, 10))}`}</span></div>
+      <p class="hint">A complete, sealed copy of all records. It carries a checksum so you can prove later that it is intact. It contains personal data of members: store it securely and share it only with people who should see it. Back up before closing a cycle and at least monthly.</p>
+      <div class="row"><button class="btn primary" id="plain">${icon('download', 16)}Download backup</button></div></div>
+    <div class="card stack"><div class="card-head"><h3>Check a backup file</h3></div>
+      <p class="hint">Choose a backup you saved earlier. This runs on your device only: nothing is uploaded and nothing in the live records changes.</p>
+      <input type="file" id="bkFile" accept=".json,application/json"><div id="bkOut"></div></div>
+    <div class="card stack"><div class="card-head"><h3>Spreadsheet exports</h3></div>
+      <p class="hint">Plain tables you can open in Excel or Google Sheets.</p>
+      <div class="row" style="flex-wrap:wrap;gap:.5rem"><button class="btn" data-csv="members">${icon('download', 16)}Members</button><button class="btn" data-csv="savings">${icon('download', 16)}Savings</button><button class="btn" data-csv="loans">${icon('download', 16)}Loans</button><button class="btn" data-csv="ledger">${icon('download', 16)}Ledger</button></div></div>`;
   pane.querySelector('#verify').addEventListener('click', async e => {
     const btn = e.currentTarget; btn.disabled = true; const old = btn.innerHTML; btn.innerHTML = '<span class="spinner"></span>Checking…';
     try {
@@ -343,10 +350,41 @@ async function dataTab({ pane, user, ctx }) {
     } catch (ex) { toast(ex.message, 'error'); }
     btn.disabled = false; btn.innerHTML = old;
   });
-  pane.querySelector('#plain').addEventListener('click', async () => {
-    if (!await confirmDialog('Anyone with this file can read all member and financial records.', { title: 'Download all records?', danger: true, confirmLabel: 'Download' })) return;
-    const p = { app: 'comsca-chs', exportedAt: new Date().toISOString() };
-    for (const s of STORES) p[s] = await all(s);
-    download(`comsca-records-${today()}.json`, JSON.stringify(p, null, 2), 'application/json');
+  pane.querySelector('#plain').addEventListener('click', async e => {
+    const btn = e.currentTarget;          // read before the first await: currentTarget is null afterwards
+    if (!await confirmDialog('Anyone with this file can read all member and financial records.', { title: 'Download backup?', danger: true, confirmLabel: 'Download' })) return;
+    btn.disabled = true;
+    try {
+      const data = {}; for (const st of STORES) data[st] = await all(st);
+      const b = await buildBackup(data);
+      download(`comsca-backup-${today()}.json`, JSON.stringify(b), 'application/json');
+      recordBackup(); pane.querySelector('#bkAge').className = 'badge ok'; pane.querySelector('#bkAge').textContent = `Last: ${fmtDate(today())}`;
+      toast(`Backup saved: ${Object.values(b.manifest.counts).reduce((a, c) => a + c, 0)} records, checksum ${b.manifest.checksum.slice(0, 8)}…`, 'success');
+    } catch (ex) { toast(ex.message, 'error'); }
+    btn.disabled = false;
   });
+  pane.querySelector('#bkFile').addEventListener('change', async e => {
+    const f = e.target.files[0]; if (!f) return; const out = pane.querySelector('#bkOut');
+    try {
+      const r = await verifyBackup(await f.text());
+      out.innerHTML = r.ok ? alertBox('ok', `<b>This backup is intact.</b> Made ${fmtDateTime(r.info.exportedAt)} · ${Object.entries(r.info.counts).map(([k, n]) => `${n} ${k}`).join(', ')}.`)
+        : alertBox('danger', `<b>Problem with this file.</b><ul>${r.problems.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`);
+    } catch (ex) { out.innerHTML = alertBox('danger', esc(ex.message)); }
+  });
+  const CSVS = {
+    members: async () => toCSV(await all('members'), [['Member No', 'memberNo'], ['Name', 'name'], ['Status', 'status'], ['Joined', 'joinedAt'], ['Contact', 'contact']].map(([label, k]) => ({ label, value: r => r[k] ?? '' }))),
+    savings: async () => { const ms = new Map((await all('members')).map(m => [m.id, m])); return toCSV((await all('savings')).filter(r => !r.reversedAt), [
+      { label: 'Date', value: r => r.date }, { label: 'Member No', value: r => ms.get(r.memberId)?.memberNo ?? '' }, { label: 'Name', value: r => ms.get(r.memberId)?.name ?? '' },
+      { label: 'Type', value: r => r.type }, { label: 'Amount', value: r => pesosPlain(r.amount) }, { label: 'Method', value: r => r.method }, { label: 'Reference', value: r => r.ref || '' }]); },
+    loans: async () => { const ms = new Map((await all('members')).map(m => [m.id, m])); return toCSV(await all('loans'), [
+      { label: 'Member No', value: r => ms.get(r.memberId)?.memberNo ?? '' }, { label: 'Name', value: r => ms.get(r.memberId)?.name ?? '' }, { label: 'Status', value: r => r.status },
+      { label: 'Principal', value: r => pesosPlain(r.principal) }, { label: 'Months', value: r => r.termMonths }, { label: 'Rate %/mo', value: r => r.ratePct },
+      { label: 'Requested', value: r => (r.createdAt || '').slice(0, 10) }, { label: 'Released', value: r => (r.disbursedAt || '').slice(0, 10) }, { label: 'Closed', value: r => (r.closedAt || '').slice(0, 10) }]); },
+    ledger: async () => toCSV((await all('journal')).flatMap(e => e.lines.map(l => ({ e, l }))), [
+      { label: 'Entry #', value: r => r.e.seq }, { label: 'Date', value: r => r.e.date }, { label: 'Memo', value: r => r.e.memo }, { label: 'Account', value: r => r.l.code },
+      { label: 'Debit', value: r => pesosPlain(r.l.dr) }, { label: 'Credit', value: r => pesosPlain(r.l.cr) }]),
+  };
+  pane.querySelectorAll('[data-csv]').forEach(b => b.addEventListener('click', async () => {
+    try { download(`comsca-${b.dataset.csv}-${today()}.csv`, await CSVS[b.dataset.csv](), 'text/csv'); } catch (ex) { toast(ex.message, 'error'); }
+  }));
 }

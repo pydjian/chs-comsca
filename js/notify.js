@@ -11,6 +11,7 @@ import { activeCycle, memberStatement } from './domain.js';
 import { attentionFacts, nextInstalment, loanOverdue } from './queries.js';
 import { buildQueue } from './views/dashboard.js';
 import { money, fmtDate } from './ui.js';
+import { backupAgeDays, STALE_DAYS } from './backup.js';
 
 const SEEN_KEY = 'comsca.notify.seen.v1', ALERT_KEY = 'comsca.notify.alerts.v1', SENT_KEY = 'comsca.notify.sent.v1';
 const store = {
@@ -47,7 +48,9 @@ export async function loadNotifications(user) {
     return memberNotifications({ loans: stmt.loans, dividends });
   }
   const [cycle, f] = await Promise.all([activeCycle(), attentionFacts(user.id)]);
-  return buildQueue({ user, cycle, f, integrity: null }).map(i => ({ tone: i.tone, ic: i.ic, title: i.t, text: i.s, href: i.href, id: `s:${slug(i.t.replace(/\d[\d,.]*/g, '#'))}` }));
+  const age = backupAgeDays(), items = [];
+  if (can('user.manage') && (age === null || age > STALE_DAYS)) items.push({ tone: 'warn', ic: 'database', title: 'Back up your records', text: age === null ? 'No backup has been made on this device yet.' : `Last backup on this device was ${age} days ago.`, href: '#/settings?tab=data', id: 's:backup' });
+  return [...items, ...buildQueue({ user, cycle, f, integrity: null }).map(i => ({ tone: i.tone, ic: i.ic, title: i.t, text: i.s, href: i.href, id: `s:${slug(i.t.replace(/\d[\d,.]*/g, '#'))}` }))];
 }
 
 /* Unread = ids the person has not opened the panel on yet. Resets when an item disappears and later returns. */
