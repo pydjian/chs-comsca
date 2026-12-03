@@ -26,7 +26,7 @@ a{color:var(--brand-2)}
 .boot-logo{background:none;border-radius:0;padding:0;filter:drop-shadow(0 18px 28px #000a) drop-shadow(0 0 22px #c9a24b44);animation:bootpulse 2.2s ease-in-out infinite}
 .boot .spinner{border-color:#ffffff22;border-top-color:var(--gold-3);width:26px;height:26px}
 .boot .err{color:#ffb9b0}
-@keyframes bootpulse{0%,100%{transform:scale(1);box-shadow:0 0 0 3px #c9a24b99,0 0 0 10px #ffffff10,0 24px 50px -16px #000c}50%{transform:scale(1.04);box-shadow:0 0 0 3px #e8cf8f,0 0 0 18px #ffffff08,0 24px 50px -16px #000c}}
+@keyframes bootpulse{0%,100%{transform:scale(1);filter:drop-shadow(0 18px 28px #000a) drop-shadow(0 0 18px #c9a24b33)}50%{transform:scale(1.04);filter:drop-shadow(0 18px 28px #000a) drop-shadow(0 0 30px #e8cf8f66)}}
 
 /* ---------- Auth: split screen on desktop ---------- */
 .auth-wrap{background:radial-gradient(900px 500px at 50% -10%,#13684c22,transparent),var(--bg)}
