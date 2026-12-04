@@ -454,3 +454,16 @@ html{-webkit-tap-highlight-color:transparent}
 .switch input:checked+span::after{transform:translateX(20px)}
 .switch input:focus-visible+span{outline:2px solid var(--gold-500,#c9a227);outline-offset:2px}
 .switch input:disabled{cursor:not-allowed}.switch input:disabled+span{opacity:.5}
+
+/* ---------- Six-digit authenticator code box ---------- */
+.code-field{display:grid;gap:.4rem;justify-items:center;text-align:center}
+.code-field>span{justify-self:stretch;text-align:left}
+.auth-card .code-field>span,.auth .code-field>span{text-align:center}
+.code-input{font:600 1.7rem/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:1.1ch;text-indent:.35ch;width:12.2ch;max-width:100%;
+  padding:.45rem 0 .5rem!important;box-sizing:content-box;text-align:left;color:var(--ink,#16231c);background-color:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;
+  background-image:linear-gradient(90deg,var(--code-line,#9aa7a0) 0 1.7ch,transparent 1.7ch);background-size:2.1ch 3px;background-repeat:repeat-x;background-position:0 100%;caret-color:var(--gold-500,#c9a227)}
+.code-input::placeholder{color:#c3cbc6;opacity:1}
+.code-input:focus{outline:none;--code-line:var(--green-600,#1f7a4d)}
+.code-field.ready .code-input{--code-line:var(--green-600,#1f7a4d)}
+.code-hint{color:var(--muted,#6b7a72);font-size:.82rem}
+.code-field.ready .code-hint{color:var(--green-600,#1f7a4d);font-weight:600}

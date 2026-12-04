@@ -1,5 +1,5 @@
 /* "Two-step verification" dialog: turn the authenticator-app code check on or off for your own account. */
-import { icon, modal, toast, esc, confirmDialog } from '../ui.js';
+import { icon, modal, toast, esc, confirmDialog, codeField, wireCodeField } from '../ui.js';
 import { mfaStatus, mfaEnroll, mfaConfirmEnroll, mfaCancelEnroll, mfaDisable } from '../auth.js';
 
 export async function openTwoStep() {
@@ -29,8 +29,8 @@ async function enroll() {
         <li>Open your authenticator app and add an account by scanning this code.</li></ol>
       <div class="qr"><img src="${esc(e.qr)}" alt="QR code for the authenticator app" width="176" height="176"></div>
       <details><summary>Can’t scan? Enter the key by hand</summary><p><code class="secret">${esc(e.secret)}</code></p></details>
-      <label>Then enter the 6-digit code it shows<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" required></label>`,
-    onOpen: api => api.form.elements.code.focus(),
+      ${codeField('Then enter the 6-digit code it shows')}`,
+    onOpen: api => { wireCodeField(api.form, () => api.form.closest('.modal')?.querySelector('.btn.primary')); api.form.elements.code.focus(); },
     actions: [{ label: 'Cancel', value: false }, { label: 'Turn on', kind: 'primary', onClick: async api => { await mfaConfirmEnroll(e.factorId, api.form.elements.code.value); } }],
   });
   if (!ok) { await mfaCancelEnroll(e.factorId); return false; }

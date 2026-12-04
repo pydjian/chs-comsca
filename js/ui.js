@@ -218,6 +218,25 @@ function openOverlay(el, { onClose }) {
   return entry;
 }
 
+/** Six-digit code box for authenticator apps: six underlined slots, a live "n of 6" counter, digits only. */
+export function codeField(label, name = 'code') {
+  return `<label class="code-field"><span>${label}</span>
+    <input class="code-input" name="${name}" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" placeholder="000000" spellcheck="false" autocapitalize="off" required aria-label="6-digit code" aria-describedby="${name}Hint">
+    <small class="code-hint" id="${name}Hint" aria-live="polite">Enter all 6 digits</small></label>`;
+}
+/** Keeps only digits (so "123 456" pastes fine), caps at 6, updates the counter and enables `button` only when complete. */
+export function wireCodeField(root, getButton, name = 'code') {
+  const input = root.querySelector(`[name="${name}"]`), hint = root.querySelector(`#${name}Hint`);
+  const sync = () => {
+    const d = input.value.replace(/\D/g, '').slice(0, 6); if (input.value !== d) input.value = d;
+    const ok = d.length === 6, left = 6 - d.length;
+    hint.textContent = ok ? '✓ 6 digits entered' : d.length ? `${left} more digit${left === 1 ? '' : 's'} to go` : 'Enter all 6 digits';
+    root.querySelector('.code-field')?.classList.toggle('ready', ok);
+    const b = getButton(); if (b) b.disabled = !ok;
+  };
+  input.addEventListener('input', sync); sync(); return sync;
+}
+
 /**
  * printPage() prints what the user is looking at and nothing else.
  *  - A drawer or dialog is open: only that overlay prints, not the page underneath it (otherwise a statement, loan form or

@@ -1,6 +1,6 @@
 /* First-run setup wizard and sign-in screen. */
 
-import { esc, toast, icon, moneyField, parsePesos, centsToInput, alertBox } from '../ui.js';
+import { esc, toast, icon, moneyField, parsePesos, centsToInput, alertBox, codeField, wireCodeField } from '../ui.js';
 import { completeMfaLogin, login, bootstrapAdmin } from '../auth.js';
 import { toStoredPolicy, DEFAULT_POLICY } from '../domain.js';
 import { today } from '../ledger.js';
@@ -214,17 +214,17 @@ function askCode(form, factorId) {
     form.dataset.step = 'code';
     form.innerHTML = `
       <div class="auth-brand"><img class="seal" src="icons/logo-128.png" alt="" width="72" height="72"><h1>Two-step check</h1><small>Enter the 6-digit code from your authenticator app</small></div>
-      <label>Code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" required autofocus aria-label="6-digit code"></label>
+      ${codeField('Authenticator code')}
       <p class="err" id="codeErr" role="alert"></p>
       <button class="btn primary lg block" type="submit">Verify</button>
       <button class="btn block" type="button" id="codeBack">Use a different account</button>`;
-    const err = form.querySelector('#codeErr'), input = form.elements.code; input.focus();
+    const err = form.querySelector('#codeErr'), input = form.elements.code, sync = wireCodeField(form, () => form.querySelector('button[type=submit]')); input.focus();
     form.querySelector('#codeBack').addEventListener('click', () => location.reload());
     form.onsubmit = async ev => {
       ev.preventDefault(); err.textContent = '';
       const btn = form.querySelector('button[type=submit]'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Checking…';
       try { resolve(await completeMfaLogin(factorId, input.value)); }
-      catch (ex) { err.textContent = ex.message; input.value = ''; input.focus(); btn.disabled = false; btn.textContent = 'Verify'; }
+      catch (ex) { err.textContent = ex.message; input.value = ''; btn.textContent = 'Verify'; sync(); input.focus(); }
     };
   });
 }
