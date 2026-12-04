@@ -2,13 +2,14 @@
 
 import {
   esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, emptyState, fmtDate, toCSV, download, pesosPlain, printPage,
-  paginate, pageSize, pagerHtml, bindPager, debounce, alertBox, badgeForStatus,
+  toast, paginate, pageSize, pagerHtml, bindPager, debounce, alertBox, badgeForStatus,
 } from '../ui.js';
 import { getPolicy, listCycles, activeCycle, listMembers, listSavings, listLoans, loanOutstanding } from '../domain.js';
 import { trialBalance, incomeStatement, balances, today, COA } from '../ledger.js';
 import { all } from '../db.js';
 import { loanOverdue, loanTotals } from '../queries.js';
 import { portfolioRisk, collectionByMonth } from '../analytics.js';
+import { openYearEnd } from '../yearend.js';
 
 const R = { tab: 'summary', cycleId: undefined, page: 1, q: '' };
 
@@ -23,6 +24,7 @@ export async function renderReports(mount, ctx) {
       title: 'Reports', subtitle: esc(periodLabel),
       actions: `<label class="check" style="display:none"></label><select id="period" aria-label="Report period" style="width:auto;min-width:200px">
         <option value="">All cycles</option>${cycles.map(c => `<option value="${c.id}" ${c.id === R.cycleId ? 'selected' : ''}>${esc(c.name)}${c.status === 'active' ? ' (active)' : ''}</option>`).join('')}</select>
+        <button class="btn" id="yearEnd" title="Printable report for the general assembly">${icon('file', 16)}Year-end report</button>
         <button class="btn" id="print">${icon('printer', 16)}Print</button>`,
     })}
     <div class="print-only"><h2>${esc(policy.orgName)}</h2><p>${esc(periodLabel)} · generated ${fmtDate(today())}</p></div>
@@ -35,6 +37,7 @@ export async function renderReports(mount, ctx) {
   bindTabs(mount, id => { R.tab = id; R.page = 1; R.q = ''; renderReports(mount, ctx); });
   mount.querySelector('#period').addEventListener('change', e => { R.cycleId = e.target.value; R.page = 1; renderReports(mount, ctx); });
   mount.querySelector('#print').addEventListener('click', () => printPage());
+  mount.querySelector('#yearEnd').addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; try { await openYearEnd(R.cycleId || ''); } catch (err) { toast(err.message, 'error'); } b.disabled = false; });
 
   const pane = mount.querySelector('#pane');
   const env = { policy, cycle, members, pane };

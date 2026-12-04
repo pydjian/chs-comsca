@@ -383,7 +383,7 @@ boot().catch(err => {
 
 /* ---------------- Notification centre ---------------- */
 
-let bellItems = [];
+let bellItems = [], pushSynced = false;
 
 async function refreshBell() {
   const user = session(); if (!user) return;
@@ -394,6 +394,7 @@ async function refreshBell() {
   dot.hidden = n === 0; dot.textContent = n > 9 ? '9+' : String(n);
   btn.setAttribute('aria-label', n ? `Notifications, ${n} new` : 'Notifications');
   notify.deviceAlert(bellItems);
+  if (!pushSynced) { pushSynced = true; notify.syncPush(); }      // keeps this device's push subscription current
 }
 
 function initBell() {
@@ -423,8 +424,8 @@ async function openBell() {
       api.root.querySelectorAll('[data-go]').forEach(a => a.addEventListener('click', () => api.root.querySelector('[data-close]')?.click()));
       api.root.querySelector('#alertToggle')?.addEventListener('click', async e => {
         try {
-          if (on) { notify.disableAlerts(); toast('Device alerts are off.', 'info'); }
-          else { await notify.enableAlerts(); toast('Device alerts are on.', 'success'); notify.deviceAlert(bellItems); }
+          if (on) { await notify.disableAlerts(); toast('Device alerts are off.', 'info'); }
+          else { const r = await notify.enableAlerts(); toast(r.push ? 'Device alerts are on, even when the app is closed.' : 'Device alerts are on while the app is open.', 'success'); notify.deviceAlert(bellItems); }
           api.root.querySelector('[data-close]')?.click();
         } catch (err) { toast(err.message, 'error'); }
       });

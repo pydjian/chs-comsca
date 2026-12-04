@@ -8,7 +8,7 @@ import { memberStatement, getPolicy, buildSchedule, addMonths, listMembers } fro
 import { today } from './ledger.js';
 
 const SIG_KEY = 'comsca.loanform.signatories.v1';
-const sigStore = {
+export const sigStore = {
   get() { try { return JSON.parse(localStorage.getItem(SIG_KEY) || '{}') || {}; } catch { return {}; } },
   set(v) { try { localStorage.setItem(SIG_KEY, JSON.stringify(v)); } catch { /* private mode: names just are not remembered */ } },
 };

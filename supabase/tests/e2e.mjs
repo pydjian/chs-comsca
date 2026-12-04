@@ -354,6 +354,22 @@ await go('settings?tab=cycles'); await p.screenshot({ path: OUT + '14-shareout.p
 await p.click('#payAll'); await p.waitForSelector('.modal'); await p.click('.modal .btn.primary'); await p.waitForTimeout(2500);
 check('all dividends paid', (await q1(`select count(*)::int n from dividends where paid_at is null`)).n === 0);
 
+console.log('\nYear-end report & push setup');
+await go('reports'); await p.click('#yearEnd'); await p.waitForSelector('.year-end');
+const ye = await p.textContent('.year-end');
+check('year-end report has the heading, cycle and sections', /ANNUAL REPORT TO THE GENERAL ASSEMBLY/.test(ye) && /Income and expenses/.test(ye) && /Share-out of earnings/.test(ye) && /Social Fund/.test(ye), ye.slice(0, 200));
+check('year-end report has Chairman, Record-keeper and Treasurer signatures', /Chairman/.test(ye) && /Record-keeper/.test(ye) && /Treasurer/.test(ye));
+check('year-end report lists member dividends for a closed cycle', /Dividend/.test(ye) && /(Paid|Unpaid)/.test(ye));
+check('year-end report has a print button', await p.isVisible('.drawer [data-print]'));
+await p.screenshot({ path: OUT + '34-year-end.png', fullPage: true });
+await p.click('.drawer [data-close]'); await p.waitForTimeout(250);
+await go('settings?tab=alerts'); await p.waitForSelector('#pushForm');
+check('push setup card shows status and the key box', /Not set up yet|Key saved/.test(await p.textContent('#pushStatus')) && await p.isVisible('#pushForm [name=key]'));
+await p.fill('#pushForm [name=key]', 'B' + 'A'.repeat(86)); await p.click('#pushForm button'); await p.waitForTimeout(900);
+check('saving the push key stores it and updates the status', (await q1(`select value from org_settings where key='push_public_key'`)).value.length === 87 && /Key saved/.test(await p.textContent('#pushStatus')));
+await p.screenshot({ path: OUT + '35-push-setup.png' });
+await p.fill('#pushForm [name=key]', ''); await p.click('#pushForm button'); await p.waitForTimeout(700);
+
 console.log('\nOversight views');
 await login('aldo', 'aldo auditor pw1'); check('auditor nav', (await navs()) === 'Dashboard|Assembly|Social Fund|Reports|Audit', await navs());
 await go('audit'); await p.screenshot({ path: OUT + '15-audit.png', fullPage: true });

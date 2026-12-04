@@ -383,6 +383,61 @@ await test('off again: the feed is empty', async () => {
   await rpc(A1, 'rpc_set_transparency', false); eq((await sel(MU, `select * from public.rpc_transparency_feed()`)).length, 0);
 });
 
+console.log('\nPush queue and device subscriptions');
+const PK = 'B' + 'A'.repeat(86), TD = (await su(`select (current_date)::text d`))[0].d;
+const outbox = () => su(`select * from push_outbox order by id`);
+await test('nothing is queued while transparency is off or no push key is saved', async () => {
+  await rpc(T, 'rpc_record_contribution', M1, 20000, 'cash', null, null, TD, null, key());
+  eq((await outbox()).length, 0);
+  await rpc(A1, 'rpc_set_transparency', true);
+  await rpc(T, 'rpc_record_contribution', M1, 20000, 'cash', null, null, TD, null, key());
+  eq((await outbox()).length, 0, 'transparency on but no key:');
+});
+await test('only an administrator can save the push key, and it must look like one', async () => {
+  await rejects(rpc(T, 'rpc_set_push_key', PK), /denied|permission|role|allowed/i);
+  await rejects(rpc(A1, 'rpc_set_push_key', 'not a key'), /VAPID/);
+  await rpc(A1, 'rpc_set_push_key', PK);
+  eq((await sel(MU, `select value from org_settings where key = 'push_public_key'`))[0].value, PK);
+});
+await test('with both on, a posted contribution is queued with the name and amount', async () => {
+  await rpc(T, 'rpc_record_contribution', M1, 31245, 'cash', null, null, TD, null, key());
+  const o = await outbox(); eq(o.length, 1);
+  eq(o[0].title, 'Contribution posted'); if (!/contributed ₱312\.45 to savings\.$/.test(o[0].body)) throw new Error('body: ' + o[0].body);
+  eq(o[0].tag, 't:' + o[0].ref); eq(o[0].sent_at, null);
+});
+await test('a loan release and a loan payment are queued too', async () => {
+  const L = await rpc(MU2, 'rpc_request_loan', null, 50000, 3, 'Queue test', key());
+  await rpc(T, 'rpc_decide_loan', L, true, null); await rpc(T, 'rpc_release_loan', L, 'cash');
+  const today = (await su(`select (current_date)::text d`))[0].d;
+  await rpc(T, 'rpc_record_repayment', L, 10000, 'cash', null, today, key());
+  const o = await outbox(); const rel = o.find(r => r.ref === 'l:' + L), pay = o.find(r => r.ref.startsWith('r:'));
+  if (!rel || rel.title !== 'Loan released' || !/received a loan of ₱500\.00\.$/.test(rel.body)) throw new Error('release row: ' + JSON.stringify(rel));
+  if (!pay || pay.title !== 'Loan payment posted' || !/paid ₱100\.00 towards/.test(pay.body)) throw new Error('payment row: ' + JSON.stringify(pay));
+});
+await test('the queue is private: members and officers cannot read it', async () => {
+  await rejects(as(MU, `select * from push_outbox`), /permission denied/);
+  await rejects(as(T, `select * from push_outbox`), /permission denied/);
+  await rejects(as(A1, `insert into push_outbox(ref,title,body,tag) values ('x','x','x','x')`), /permission denied/);
+});
+await test('devices: subscribe, see only your own, move on re-subscribe, unsubscribe', async () => {
+  await rejects(rpc(MU, 'rpc_push_subscribe', 'http://insecure', 'k', 'a'), /not valid/);
+  await rpc(MU, 'rpc_push_subscribe', 'https://push.example/abc', 'p256', 'authsecret', 'TestPhone');
+  await rpc(T, 'rpc_push_subscribe', 'https://push.example/def', 'p256', 'authsecret', 'TreasurerPC');
+  eq((await sel(MU, `select endpoint from push_subscriptions`)).map(r => r.endpoint).join(), 'https://push.example/abc');
+  await rpc(MU2, 'rpc_push_subscribe', 'https://push.example/abc', 'p256b', 'authb', 'SamePhone');
+  eq((await sel(MU, `select * from push_subscriptions`)).length, 0, 'old owner still sees it:');
+  eq((await sel(MU2, `select user_agent from push_subscriptions`))[0].user_agent, 'SamePhone');
+  await rpc(MU, 'rpc_push_unsubscribe', 'https://push.example/abc');
+  eq((await sel(MU2, `select * from push_subscriptions`)).length, 1, 'unsubscribe removed someone else\'s device:');
+  await rpc(MU2, 'rpc_push_unsubscribe', 'https://push.example/abc'); eq((await sel(MU2, `select * from push_subscriptions`)).length, 0);
+  await rejects(as(NOBODY, `select public.rpc_push_subscribe('https://x.example/a','k','a')`), /signed in|denied/i);
+});
+await test('push status is for administrators only', async () => {
+  await rejects(rpc(T, 'rpc_push_status'), /denied|permission|role|allowed/i);
+  const st = await rpc(A1, 'rpc_push_status'); eq(st.pending >= 1, true); eq(st.devices, 1);
+});
+await rpc(A1, 'rpc_set_transparency', false); await rpc(A1, 'rpc_set_push_key', '');
+
 console.log('\nTwo-step verification gate');
 const aal = v => db.query(`select set_config('request.jwt.claim.aal', $1, false)`, [v]);
 await test('no factor: a password session works as before', async () => { await aal('aal1'); eq(await rpc(AU, 'app_role'), 'auditor'); });

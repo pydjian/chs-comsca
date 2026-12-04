@@ -1,7 +1,7 @@
 /* Service worker: caches the app shell (HTML/CSS/JS) so it loads fast. It never touches data — all records come live from Supabase
    (cross-origin requests are ignored below). */
 
-const CACHE = 'comsca-chs-v32';
+const CACHE = 'comsca-chs-v34';
 const FONTS = 'comsca-fonts-v1';
 const PRECACHE = [
   './',
@@ -19,6 +19,7 @@ const PRECACHE = [
   './js/notify.js',
   './js/statement.js',
   './js/loanform.js',
+  './js/yearend.js',
   './js/importer.js',
   './js/views/assembly.js',
   './js/analytics.js',
@@ -101,6 +102,13 @@ self.addEventListener('fetch', event => {
         .catch(() => caches.match('./index.html')); // SPA offline fallback
     })
   );
+});
+/* Web Push: the server sends { title, body, tag, url }. The same tag as the in-app alert, so a transaction is never shown twice. */
+self.addEventListener('push', event => {
+  let d = {}; try { d = event.data ? event.data.json() : {}; } catch { /* plain-text payload */ }
+  event.waitUntil(self.registration.showNotification(d.title || 'CoMSCA', {
+    body: d.body || '', tag: d.tag || undefined, icon: 'icons/icon-192.png', badge: 'icons/favicon-32.png', data: { href: d.url || '#/' },
+  }));
 });
 /* Tapping a device alert opens (or focuses) the app at the relevant screen. */
 self.addEventListener('notificationclick', event => {

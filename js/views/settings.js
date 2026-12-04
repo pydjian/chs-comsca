@@ -291,13 +291,43 @@ async function alertsTab({ pane }) {
       <li>Members see the <b>member’s name, the amount and the time</b>. They do not see balances, references, notes or contact details.</li>
       <li>Voided (reversed) transactions are not announced. Withdrawals and social-fund entries are not included.</li>
       <li>Alerts show in the bell for everyone. To also get a notice on a phone or computer, each person turns on <b>Device alerts</b> from the bell on that device. They arrive while the app is open or installed and running; a closed app is not woken up.</li>
-      <li>Turning this on or off is recorded in the audit trail.</li></ul></div>`;
+      <li>Turning this on or off is recorded in the audit trail.</li></ul></div>
+    <div class="card stack" id="pushCard"><h3 style="margin:0">Alerts when the app is closed (push)</h3>
+      <p class="hint" style="margin:0">With this set up, a phone or computer is alerted for each posted transaction even when CoMSCA is closed. Each person still opts in on their own device from the bell.</p>
+      <div id="pushStatus" class="hint">Checking…</div>
+      <form id="pushForm" class="stack-sm" autocomplete="off"><label>VAPID public key<input name="key" spellcheck="false" placeholder="Paste the public key (about 87 characters)"></label>
+        <div><button class="btn primary" type="submit">Save key</button></div></form>
+      <details><summary>How to set it up (once, about 10 minutes)</summary><ol class="hint" style="padding-left:1.1rem;display:grid;gap:.35rem">
+        <li>On your computer, in a terminal: <code>npx web-push generate-vapid-keys</code>. Keep the <b>private</b> key secret.</li>
+        <li>In the project folder: <code>supabase secrets set VAPID_PUBLIC_KEY=… VAPID_PRIVATE_KEY=… VAPID_SUBJECT=mailto:you@example.com PUSH_SECRET=any-long-random-text</code></li>
+        <li><code>supabase functions deploy push-notify --no-verify-jwt</code></li>
+        <li>Supabase Dashboard → Integrations → Cron → new job, every minute, type <b>Supabase Edge Function</b> → <code>push-notify</code>, with the header <code>x-push-secret</code> set to the same PUSH_SECRET.</li>
+        <li>Paste the <b>public</b> key above and save. Then ask members to open the bell and turn on Device alerts once.</li></ol></details></div>`;
+  loadPushStatus(pane);
+  pane.querySelector('#pushForm')?.addEventListener('submit', async e => {
+    e.preventDefault(); const btn = e.target.querySelector('button'); btn.disabled = true;
+    try { await rpc('rpc_set_push_key', { p_key: e.target.key.value }); invalidate(); toast(e.target.key.value.trim() ? 'Push key saved.' : 'Push key removed.', 'success'); await loadPushStatus(pane); }
+    catch (err) { toast(err.message, 'error'); }
+    btn.disabled = false;
+  });
   pane.querySelector('#txOn')?.addEventListener('change', async e => {
     const box = e.target, want = box.checked; box.disabled = true;
     try { await rpc('rpc_set_transparency', { p_on: want }); invalidate(); toast(want ? 'Transparency alerts are on. Members will see posted transactions.' : 'Transparency alerts are off.', 'success'); }
     catch (err) { box.checked = !want; toast(err.message, 'error'); }
     box.disabled = false;
   });
+}
+
+async function loadPushStatus(pane) {
+  const el = pane.querySelector('#pushStatus'); if (!el) return;
+  try {
+    const [st, key] = await Promise.all([rpc('rpc_push_status'), selectAll('org_settings').then(r => r.find(x => x.key === 'push_public_key')?.value || '')]);
+    const f = pane.querySelector('#pushForm [name=key]'); if (f && !f.value) f.value = key;
+    const when = st.last_sent ? `last sent ${fmtDate(String(st.last_sent).slice(0, 10))}` : 'nothing sent yet';
+    el.innerHTML = key
+      ? `<b style="color:var(--green-600,#1f7a4d)">Key saved.</b> ${st.devices} device${st.devices === 1 ? '' : 's'} registered (${st.people} ${st.people === 1 ? 'person' : 'people'}), ${st.pending} waiting to send, ${when}.${st.pending > 3 ? ' <b>Notices are piling up: check that the Cron job for push-notify is running.</b>' : ''}`
+      : '<b>Not set up yet.</b> Transactions still show in the bell and alert open apps.';
+  } catch (err) { el.textContent = err.message; }
 }
 
 async function usersTab({ pane, user, ctx }) {

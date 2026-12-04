@@ -2,10 +2,10 @@
    - Staff see the same work queue as the dashboard (shared buildQueue), so the bell and the dashboard never disagree.
    - Members see their own loans and dividends only.
    Device alerts use the browser Notification API and fire while the app is open or installed and running.
-   True background push (phone locked, app closed) needs a server component; see README. */
+   Phone locked / app closed is handled by Web Push (syncPush below + the push-notify Edge Function; see README). */
 
 import { can, mfaStatus } from './auth.js';
-import { rpc } from './supa.js';
+import { rpc, selectAll } from './supa.js';
 import { today } from './ledger.js';
 import { byIndex, all } from './db.js';
 import { activeCycle, memberStatement } from './domain.js';
@@ -94,8 +94,39 @@ export async function enableAlerts() {
   const p = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
   if (p !== 'granted') throw new Error('Notifications are blocked. Allow them in your browser or phone settings, then try again.');
   store.set(ALERT_KEY, true);
+  return { push: (await syncPush()) === 'on' };
 }
-export const disableAlerts = () => store.set(ALERT_KEY, false);
+export async function disableAlerts() {
+  store.set(ALERT_KEY, false);
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration?.(); const sub = await reg?.pushManager?.getSubscription();
+    if (sub) { await rpc('rpc_push_unsubscribe', { p_endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+  } catch { /* the local switch is already off */ }
+}
+
+/* ---------------- Push to a closed app ----------------
+   When an administrator has saved a VAPID public key (Settings -> Transparency alerts), a device that turns on Device alerts
+   also registers a Web Push subscription. The server then wakes the device for each posted transaction. */
+export const pushSupported = () => typeof navigator !== 'undefined' && 'serviceWorker' in navigator && typeof PushManager !== 'undefined';
+export async function pushKey() {
+  try { const v = (await selectAll('org_settings')).find(r => r.key === 'push_public_key')?.value; return typeof v === 'string' ? v : ''; } catch { return ''; }
+}
+const keyBytes = b64 => { const pad = '='.repeat((4 - (b64.length % 4)) % 4); const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, c => c.charCodeAt(0)); };
+const sameKey = (buf, bytes) => { if (!buf) return false; const a = new Uint8Array(buf); return a.length === bytes.length && a.every((v, i) => v === bytes[i]); };
+/** Returns 'on' (subscribed and saved), 'nokey' (admin has not set it up), 'unsupported' or 'error'. Safe to call often. */
+export async function syncPush() {
+  if (!pushSupported() || !alertsOn()) return 'unsupported';
+  try {
+    const key = await pushKey(); if (!key) return 'nokey';
+    const bytes = keyBytes(key), reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && !sameKey(sub.options?.applicationServerKey, bytes)) { await sub.unsubscribe(); sub = null; }   // the admin changed the key
+    sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
+    const j = sub.toJSON();
+    await rpc('rpc_push_subscribe', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_ua: navigator.userAgent });
+    return 'on';
+  } catch { return 'error'; }
+}
 
 /** Show each urgent/warning item at most once per day. Nothing is sent to any server. */
 export async function deviceAlert(items) {
