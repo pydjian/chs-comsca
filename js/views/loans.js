@@ -12,7 +12,7 @@ import { openLoanForm } from '../loanform.js';
 import { get, byIndex, all, uid } from '../db.js';
 import { reverseRepayment } from '../domain.js';
 import {
-  getPolicy, activeCycle, listMembers, listLoans, createLoan, approveLoan, rejectLoan, disburseLoan,
+  getPolicy, activeCycle, listMembers, listLoans, createLoan, emergencyInfo, approveLoan, rejectLoan, disburseLoan,
   recordRepayment, loanOutstanding, buildSchedule, loanDue, payoffQuote, payoffLoan,
 } from '../domain.js';
 import { today, balances } from '../ledger.js';
@@ -110,7 +110,7 @@ export async function renderLoans(mount, ctx) {
           <td class="num" data-label="${L.stage === 'active' ? 'Balance' : 'Interest'}">${L.stage === 'active' ? money(loanOutstanding(l)) : (l.schedule?.length ? money(t.interestTotal) : '—')}</td>
           <td data-label="${L.stage === 'active' ? 'Next due' : 'Status'}">${L.stage === 'active' && nx
             ? `<div>${fmtDate(nx.dueDate)}</div>${od.count ? `<span class="badge danger">${od.days}d late</span>` : `<span class="cell-sub">${money(nx.owed)}</span>`}`
-            : `${badgeForStatus(od.count ? 'overdue' : l.status)}${l.status === 'pending' && l.principal >= policy.dualControlThreshold ? ' <span class="badge neutral" title="Needs a second officer">2-person</span>' : ''}`}</td>
+            : `${badgeForStatus(od.count ? 'overdue' : l.status)}${l.emergency ? ' <span class="badge warn">Emergency</span>' : ''}${l.status === 'pending' && l.principal >= policy.dualControlThreshold ? ' <span class="badge neutral" title="Needs a second officer">2-person</span>' : ''}`}</td>
           <td class="acts nolabel">${nextStep(l)}</td></tr>`;
       }).join('')}</tbody></table></div>${pagerHtml(p)}`
       : emptyState(emptyMsg[0], { title: emptyMsg[1], ic: 'landmark' });
@@ -150,7 +150,7 @@ export async function renderLoans(mount, ctx) {
 
   /* ================= New loan ================= */
   async function newLoan(presetMemberId = '') {
-    let created = false, picker = null; const loanKey = uid();
+    let created = false, picker = null, emergencyOn = false; const loanKey = uid();
     await modal({
       title: 'New loan request', size: 'lg',
       subtitle: 'The request goes to an administrator for approval. Funds are released only after approval.',
@@ -163,20 +163,27 @@ export async function renderLoans(mount, ctx) {
           <label>Interest (% per month)<input name="ratePct" type="number" value="${policy.loanInterestRatePct}" readonly tabindex="-1"><span class="hint">Set by the approved policy (${policy.loanInterestMethod === 'declining' ? 'declining balance' : 'flat rate'}). Changing it needs a policy change in Settings.</span></label>
           <label>Purpose<input name="purpose" placeholder="e.g. tuition, small business" autocomplete="off"></label>
         </div>
+        <div id="emg"></div>
         <div id="preview"></div>`,
       onOpen: api => {
         const f = api.form.elements;
         const paint = () => {
           const m = picker?.member; const s = m ? sum(m.id) : null; const principal = parsePesos(f.principal.value) || 0;
           const term = Math.max(1, Math.min(60, Number(f.termMonths.value) || 1)); const rate = Number(f.ratePct.value) || 0;
-          const ceiling = s ? s.balance * policy.loanMaxMultiplier : 0;
+          if (api.form.elements.emergency) emergencyOn = api.form.elements.emergency.checked;   // read before the box is redrawn
+          const em = m ? emergencyInfo(loans.filter(x => x.memberId === m.id), cycle, policy) : null;
+          api.root.querySelector('#emg').innerHTML = em && policy.emergencyLoanMax > 0 ? (em.used
+            ? `<p class="hint">${esc(m.name)} has already used this cycle’s emergency loan.</p>`
+            : `<label class="check emergency-opt"><input type="checkbox" name="emergency" ${emergencyOn ? 'checked' : ''}> <span><b>Emergency loan</b><small class="hint" style="display:block">Once per cycle, up to ${money(policy.emergencyLoanMax)}, even above the ${policy.loanMaxMultiplier}× savings limit.</small></span></label>`) : '';
+          const emergency = !!em && !em.used && emergencyOn;
+          const ceiling = emergency ? policy.emergencyLoanMax : s ? s.balance * policy.loanMaxMultiplier : 0;
           api.root.querySelector('#elig').innerHTML = m ? `<div class="card tint stack-sm"><dl class="kv">
             <dt>Savings</dt><dd>${money(s.balance)}</dd><dt>Borrowing limit (${policy.loanMaxMultiplier}× savings)</dt><dd>${money(ceiling)}</dd>
             ${s.outstanding ? `<dt>Already owes</dt><dd class="neg">${money(s.outstanding)}</dd>` : ''}</dl>
             ${s.overdue ? alertBox('danger', 'This member has an <b>overdue loan</b>. Consider settling it first.') : s.outstanding ? alertBox('warn', 'This member already has an active loan.') : ''}</div>` : '';
           let html = '';
           const over = m && principal > ceiling;
-          if (over) html += alertBox('danger', `Over the limit. The most ${esc(m.name)} can borrow is <b>${money(ceiling)}</b>.`);
+          if (over) html += alertBox('danger', `Over the limit. The most ${esc(m.name)} can borrow ${emergency ? 'as an emergency loan' : ''} is <b>${money(ceiling)}</b>.`);
           if (principal > 0 && !over) {
             const rows = buildSchedule(principal, term, rate, today(), 0, policy.loanInterestMethod); const interest = rows.reduce((a, r) => a + r.interest, 0);
             html += `<div class="receipt"><div class="hint">Estimated repayment</div><dl class="kv" style="margin-top:.4rem">
@@ -200,7 +207,7 @@ export async function renderLoans(mount, ctx) {
           const principal = parsePesos(f.principal.value);
           if (!m) throw new Error('Choose the borrower.');
           if (!principal) throw new Error('Enter the amount, e.g. 5,000.00.');
-          await createLoan({ memberId: m.id, principal, termMonths: Number(f.termMonths.value), purpose: f.purpose.value, key: loanKey });
+          await createLoan({ memberId: m.id, principal, termMonths: Number(f.termMonths.value), purpose: f.purpose.value, key: loanKey, emergency: !!f.emergency?.checked });
           created = true;
         } },
       ],
@@ -235,7 +242,7 @@ export async function renderLoans(mount, ctx) {
 
     const d = drawer({
       title: `${money(loan.principal)} · ${m?.name || ''}`,
-      subtitle: `${esc(m?.memberNo || '')} · ${loan.termMonths} months at ${loan.ratePct}% per month (${loan.interestMethod === 'declining' ? 'declining balance' : 'flat'}) · ${badgeForStatus(od.count ? 'overdue' : loan.status)}`,
+      subtitle: `${esc(m?.memberNo || '')}${loan.emergency ? ' · <b>Emergency loan</b>' : ''} · ${loan.termMonths} months at ${loan.ratePct}% per month (${loan.interestMethod === 'declining' ? 'declining balance' : 'flat'}) · ${badgeForStatus(od.count ? 'overdue' : loan.status)}`,
       body: `
         <div class="card"><div class="life" role="list" aria-label="Loan progress">${stages.map((s, i) => `
           <div class="s ${cls(i)}" role="listitem"><span class="b">${cls(i) === 'done' ? icon('check', 14) : cls(i) === 'bad' ? icon('x', 14) : i + 1}</span><span>${s.k}</span><small>${esc(s.sub || '')}</small></div>`).join('')}</div></div>

@@ -160,6 +160,14 @@ await p.click('#reqLoan'); await p.waitForSelector('.modal'); await p.waitForFun
 await p.screenshot({ path: OUT + '04-request.png' }); await p.click('.modal .btn.primary'); await p.waitForSelector('.modal', { state: 'detached', timeout: 15000 }).catch(() => {});
 const req = await until(`select status, requested_by_member rbm, principal, rate_pct from loans where purpose='Tuition'`, r => r, 20000);
 check('member request stored as pending, by_member, frozen policy rate', req && req.status === 'pending' && req.rbm === true && Number(req.rate_pct) === 2, JSON.stringify(req));
+await go('me'); await p.waitForSelector('#reqLoan', { timeout: 20000 });
+check('portal explains the emergency loan', /Emergency loan:.*₱30,000\.00/.test(await p.textContent('#pane, main, body')));
+await p.click('#reqLoan'); await p.waitForSelector('.modal [name=emergency]');
+await p.check('.modal [name=emergency]'); await p.fill('.modal [name=amount]', '30,000.01'); await p.fill('.modal [name=purpose]', 'Hospital bill');
+await p.screenshot({ path: OUT + '36-emergency-request.png' }); await p.click('.modal .btn.primary'); await p.waitForTimeout(500);
+check('emergency request above the limit is refused with a clear message', /at most ₱30,000\.00/.test(await p.textContent('.modal')));
+await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+check('no emergency loan was created by the refused request', (await q1(`select count(*)::int n from loans where is_emergency`)).n === 0);
 await go('members'); check('member cannot open Members (redirected)', (await p.evaluate(() => location.hash)) === '#/me');
 
 console.log('\nTreasurer: approve → release → repay');
@@ -327,6 +335,7 @@ await go('settings?tab=policy'); await p.click('[data-app]'); await p.waitForTim
 check('second admin approves → in force', (await q1(`select count(*)::int n from policy_versions where status='approved'`)).n === 2);
 
 console.log('\nTransparency alerts');
+await go('settings'); await p.waitForSelector('[name=emergencyLoanMax]'); check('Policy has the emergency loan limit, default 30,000', (await p.inputValue('[name=emergencyLoanMax]')).replace(/[^0-9.]/g, '') === '30000.00' || (await p.inputValue('[name=emergencyLoanMax]')).replace(/[^0-9.]/g, '') === '30000');
 await go('settings?tab=alerts'); await p.waitForSelector('#txOn');
 check('Transparency alerts tab is off by default', !(await p.isChecked('#txOn')));
 await p.screenshot({ path: OUT + '32-transparency-off.png' });

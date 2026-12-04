@@ -29,15 +29,17 @@ export function pesosInWords(centavos) {
 }
 
 /** Everything the printed form shows, computed in one place so the preview and tests agree. */
-export function loanFormModel({ member, policy, stmt, amount, term, purpose, loan = null, issued = today() }) {
+export function loanFormModel({ member, policy, stmt, amount, term, purpose, emergency = false, loan = null, issued = today() }) {
   const principal = loan ? loan.principal : amount || 0, months = loan ? loan.termMonths : term || policy.loanTermMonths;
   const rate = loan ? loan.ratePct : policy.loanInterestRatePct, method = loan ? loan.interestMethod : policy.loanInterestMethod;
-  const capacity = Math.max(0, stmt.balance * policy.loanMaxMultiplier - stmt.outstanding);
+  const isEmergency = loan ? !!loan.emergency : !!emergency;
+  const capacity = Math.max(0, stmt.balance * policy.loanMaxMultiplier - stmt.outstanding), emgMax = policy.emergencyLoanMax || 0;
   const sched = principal > 0 && months > 0 ? buildSchedule(principal, months, rate, issued, 0, method) : [];
   const interest = sched.reduce((s, r) => s + r.interest, 0);
   return { member, org: policy.orgName, issued, appNo: loan ? loan.id.slice(0, 8).toUpperCase() : '', principal, months, rate, method,
     purpose: loan ? loan.purpose || '' : purpose || '', balance: stmt.balance, outstanding: stmt.outstanding, capacity, multiplier: policy.loanMaxMultiplier,
-    interest, total: principal + interest, instalment: sched[0]?.total ?? 0, firstDue: sched[0]?.dueDate || (months ? addMonths(issued, 1) : ''), overLimit: principal > capacity };
+    interest, total: principal + interest, instalment: sched[0]?.total ?? 0, firstDue: sched[0]?.dueDate || (months ? addMonths(issued, 1) : ''), emergency: isEmergency, emgMax,
+    overLimit: isEmergency ? principal > emgMax : principal > capacity };
 }
 
 const line = (v, w = '') => `<span class="lf-line ${w}">${v ? esc(v) : '&nbsp;'}</span>`;
@@ -59,12 +61,14 @@ export function loanFormHtml(m, names) {
         ${row(`Maximum loanable (${m.multiplier}× savings, less loans)`, line(money(m.capacity)), true)}</div></section>
 
     <section><h3>3. Loan applied for</h3>
+      <div class="lf-boxes"><span><i class="${m.emergency ? '' : 'on'}"></i> Regular loan</span><span><i class="${m.emergency ? 'on' : ''}"></i> Emergency loan (once per cycle, up to ${money(m.emgMax)})</span></div>
       <div class="lf-grid">${row('Amount (figures)', line(m.principal ? money(m.principal) : ''))}${row('Term', line(m.months ? `${m.months} month${m.months === 1 ? '' : 's'}` : ''))}
         ${row('Amount (in words)', line(m.principal ? pesosInWords(m.principal) : ''), true)}
         ${row('Purpose', line(m.purpose), true)}
         ${row('Interest', line(`${m.rate}% per month (${m.method === 'declining' ? 'declining balance' : 'flat'})`))}${row('First payment due', line(m.firstDue ? fmtDate(m.firstDue) : ''))}
         ${row('Monthly instalment (approx.)', line(m.instalment ? money(m.instalment) : ''))}${row('Total to repay', line(m.principal ? money(m.total) : ''))}</div>
-      ${m.overLimit ? '<p class="lf-warn">The amount applied for is more than the maximum loanable. The council may reduce it.</p>' : ''}</section>
+      ${m.overLimit ? `<p class="lf-warn">The amount applied for is more than the ${m.emergency ? 'emergency loan limit' : 'maximum loanable'}. The council may reduce it.</p>` : ''}
+      ${m.emergency ? '<p class="lf-text" style="margin:.4rem 0 0">Emergency loans are limited to one per member per cycle and may be more than the usual borrowing limit. Please state the emergency under Purpose.</p>' : ''}</section>
 
     <section><h3>4. Applicant’s statement</h3>
       <p class="lf-text">I certify that the information above is true and correct. I agree to repay this loan in monthly instalments, with interest, according to the repayment schedule and the policies of the association, and I understand that late payments may incur a penalty.</p>
@@ -79,11 +83,11 @@ export function loanFormHtml(m, names) {
 }
 
 /** Opens the form. `loan` ties it to an existing request; otherwise the amount, term and purpose are typed in. */
-export async function openLoanForm({ memberId, loan = null, amount = null, term = null, purpose = '' }) {
+export async function openLoanForm({ memberId, loan = null, amount = null, term = null, purpose = '', emergency = false }) {
   const [policy, stmt, members] = await Promise.all([getPolicy(), memberStatement(memberId), listMembers().catch(() => [])]);
   const member = stmt.member || members.find(x => x.id === memberId);
-  const state = { amount, term: term || policy.loanTermMonths, purpose, names: { chairman: '', recorder: '', treasurer: '', ...sigStore.get() } };
-  const inputs = loan ? '' : `<div class="lf-inputs no-print"><div class="form-grid">
+  const state = { amount, emergency: !!emergency, term: term || policy.loanTermMonths, purpose, names: { chairman: '', recorder: '', treasurer: '', ...sigStore.get() } };
+  const inputs = loan ? '' : `<div class="lf-inputs no-print">${(policy.emergencyLoanMax || 0) > 0 ? `<label class="check emergency-opt"><input type="checkbox" name="emergency" ${emergency ? 'checked' : ''}> <span><b>Emergency loan</b><small class="hint" style="display:block">Once per cycle, up to ${money(policy.emergencyLoanMax)}.</small></span></label>` : ''}<div class="form-grid">
       ${moneyField({ name: 'amount', label: 'Amount applied for', required: false, value: amount })}
       <label>Term (months)<input name="term" type="number" min="1" max="${policy.loanTermMonths}" value="${state.term}"></label></div>
       <label>Purpose<input name="purpose" maxlength="200" value="${esc(purpose)}" placeholder="e.g. school fees, home repairs"></label></div>`;
@@ -97,10 +101,10 @@ export async function openLoanForm({ memberId, loan = null, amount = null, term 
     footer: `<button class="btn primary" data-print>${icon('printer', 16)}Print / save as PDF</button>`,
   });
   const root = dr.body, pv = root.querySelector('#lfPreview');
-  const paint = () => pv.innerHTML = loanFormHtml(loanFormModel({ member, policy, stmt, amount: state.amount, term: state.term, purpose: state.purpose, loan }), state.names);
+  const paint = () => pv.innerHTML = loanFormHtml(loanFormModel({ member, policy, stmt, amount: state.amount, term: state.term, purpose: state.purpose, emergency: state.emergency, loan }), state.names);
   const read = () => {
     const f = n => root.querySelector(`[name=${n}]`);
-    if (!loan) { const c = f('amount').value.trim() ? parsePesos(f('amount').value) : null; state.amount = c; state.term = Math.min(policy.loanTermMonths, Math.max(1, Number(f('term').value) || policy.loanTermMonths)); state.purpose = f('purpose').value; }
+    if (!loan) { const c = f('amount').value.trim() ? parsePesos(f('amount').value) : null; state.amount = c; state.term = Math.min(policy.loanTermMonths, Math.max(1, Number(f('term').value) || policy.loanTermMonths)); state.purpose = f('purpose').value; state.emergency = !!f('emergency')?.checked; }
     for (const k of ['chairman', 'recorder', 'treasurer']) state.names[k] = f(k).value.trim();
     sigStore.set(state.names); paint();
   };

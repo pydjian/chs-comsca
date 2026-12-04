@@ -383,6 +383,37 @@ await test('off again: the feed is empty', async () => {
   await rpc(A1, 'rpc_set_transparency', false); eq((await sel(MU, `select * from public.rpc_transparency_feed()`)).length, 0);
 });
 
+console.log('\nEmergency loan');
+let M9, E1;
+await test('a member with no savings cannot borrow normally but can take an emergency loan up to the limit', async () => {
+  M9 = await rpc(T, 'rpc_create_member', 'M-009', 'Emma Santos', null, null, null);
+  await rejects(rpc(T, 'rpc_request_loan', M9, 100000, 3, 'regular', key()), /capacity/);
+  await rejects(rpc(T, 'rpc_request_loan', M9, 3000001, 3, 'too much', key(), true), /at most/);
+  E1 = await rpc(T, 'rpc_request_loan', M9, 3000000, 6, 'Hospital bill', key(), true);
+  const l = (await su(`select is_emergency e, principal::int p, status from loans where id=$1`, [E1]))[0];
+  eq(l.e, true); eq(l.p, 3000000); eq(l.status, 'pending');
+  eq((await su(`select count(*)::int n from audit_log where action='loan.request' and detail->>'emergency' = 'true'`))[0].n >= 1, true);
+});
+await test('only one emergency loan per member per cycle', async () => {
+  await rejects(rpc(T, 'rpc_request_loan', M9, 100000, 3, 'again', key(), true), /once per cycle/);
+});
+await test('a rejected emergency request does not use up the privilege; another member is unaffected', async () => {
+  await rpc(A1, 'rpc_decide_loan', E1, false, 'Please attach the bill');
+  const E2 = await rpc(T, 'rpc_request_loan', M9, 2000000, 6, 'Hospital bill', key(), true);
+  eq((await su(`select is_emergency e from loans where id=$1`, [E2]))[0].e, true);
+  const E3 = await rpc(T, 'rpc_request_loan', M1, 1500000, 3, 'Typhoon repairs', key(), true);
+  eq((await su(`select is_emergency e from loans where id=$1`, [E3]))[0].e, true);
+});
+await test('a member can request their own emergency loan, and ordinary loans are never flagged', async () => {
+  const mine = await rpc(MU2, 'rpc_request_loan', null, 1000000, 3, 'Family emergency', key(), true);
+  eq((await su(`select is_emergency e, requested_by_member r from loans where id=$1`, [mine]))[0].e, true);
+  eq((await su(`select count(*)::int n from loans where is_emergency = false and principal = 120000`))[0].n >= 1, true);
+});
+await test('members see the emergency limit in the public policy; the policy rejects a silly value', async () => {
+  eq((await rpc(MU, 'rpc_public_policy')).emergency_loan_max, 3000000);
+  await rejects(rpc(A1, 'rpc_propose_policy', JSON.stringify({ emergency_loan_max: -1 }), (await su(`select (current_date + 1)::text d`))[0].d, null), /Emergency loan limit/);
+});
+
 console.log('\nPush queue and device subscriptions');
 const PK = 'B' + 'A'.repeat(86), TD = (await su(`select (current_date)::text d`))[0].d;
 const outbox = () => su(`select * from push_outbox order by id`);

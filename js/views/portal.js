@@ -7,7 +7,7 @@ import {
   esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, badgeForStatus, emptyState, fmtDate, alertBox,
   drawer, printPage, toCSV, download, pesosPlain, parsePesos, centsToInput, moneyField, initials, modal, toast,
 } from '../ui.js';
-import { memberStatement, getPolicy, buildSchedule, activeCycle, loanOutstanding, createLoan, mySocialFund } from '../domain.js';
+import { memberStatement, getPolicy, buildSchedule, activeCycle, loanOutstanding, createLoan, mySocialFund, emergencyInfo } from '../domain.js';
 import { byIndex, get, uid } from '../db.js';
 import { today } from '../ledger.js';
 import { nextInstalment, loanOverdue, loanTotals } from '../queries.js';
@@ -33,6 +33,7 @@ export async function renderPortal(mount, ctx) {
   const dueNext = activeLoans.map(l => ({ l, n: nextInstalment(l) })).filter(x => x.n).sort((a, b) => a.n.dueDate.localeCompare(b.n.dueDate))[0];
   const overdue = activeLoans.some(l => loanOverdue(l).count);
   const capacity = Math.max(0, stmt.balance * policy.loanMaxMultiplier - stmt.outstanding);
+  const emg = emergencyInfo(loans, cycle, policy);
   const divTotal = divs.reduce((s, d) => s + d.share, 0);
   const divPending = divs.filter(d => !d.paidAt).reduce((s, d) => s + d.share, 0);
 
@@ -59,7 +60,7 @@ export async function renderPortal(mount, ctx) {
   const loanCards = loans.length ? loans.map(l => {
     const od = loanOverdue(l); const nx = nextInstalment(l); const t = loanTotals(l);
     return `<div class="card" style="box-shadow:none">
-      <div class="card-head" style="margin-bottom:.6rem"><h3>${money(l.principal)} · ${l.termMonths} months</h3>${badgeForStatus(od.count ? 'overdue' : l.status)}<div class="spacer"></div>
+      <div class="card-head" style="margin-bottom:.6rem"><h3>${money(l.principal)} · ${l.termMonths} months</h3>${badgeForStatus(od.count ? 'overdue' : l.status)}${l.emergency ? ' <span class="badge warn">Emergency</span>' : ''}<div class="spacer"></div>
         ${l.status === 'active' ? `<button class="btn sm" data-sched="${l.id}">${icon('calendar', 15)}Schedule</button>` : ''}
         ${['pending', 'approved'].includes(l.status) ? `<button class="btn sm" data-lform="${l.id}">${icon('printer', 15)}Application form</button>` : ''}</div>
       ${l.status === 'active' ? `
@@ -96,9 +97,10 @@ export async function renderPortal(mount, ctx) {
             <label>Term (months)<input name="term" type="number" min="1" max="60" value="${policy.loanTermMonths}"></label>
           </form>
           <div id="estOut" class="receipt" style="margin-top:.8rem"></div>
-          <div class="row" style="margin-top:.8rem"><button class="btn primary" id="reqLoan" ${cycle && capacity > 0 ? '' : 'disabled'}>${icon('landmark', 16)}Request a loan</button>
+          <div class="row" style="margin-top:.8rem"><button class="btn primary" id="reqLoan" ${cycle && (capacity > 0 || emg.available) ? '' : 'disabled'}>${icon('landmark', 16)}Request a loan</button>
             <button class="btn" id="printForm">${icon('printer', 16)}Print application form</button></div>
-          <p class="hint" style="margin-top:.6rem">${cycle ? (capacity > 0 ? 'Your request goes to the officers for approval. Nothing is paid out until it is approved and released.' : 'You have no borrowing room right now.') : 'No cycle is open right now.'}</p>
+          ${policy.emergencyLoanMax > 0 ? `<p class="hint" style="margin-top:.6rem"><b>Emergency loan:</b> ${emg.used ? 'you have already used this cycle’s emergency loan.' : `once per cycle you may borrow up to <b>${money(policy.emergencyLoanMax)}</b> for an urgent need, even if that is more than your usual limit.`}</p>` : ''}
+          <p class="hint" style="margin-top:.6rem">${cycle ? (capacity > 0 ? 'Your request goes to the officers for approval. Nothing is paid out until it is approved and released.' : emg.available ? 'You have no regular borrowing room right now, but you can still ask for an emergency loan.' : 'You have no borrowing room right now.') : 'No cycle is open right now.'}</p>
         </div>
       </div>`,
     savings: `<div class="card flush"><div class="card-head"><h3>Savings history</h3><div class="spacer"></div>
@@ -185,15 +187,18 @@ export async function renderPortal(mount, ctx) {
     const key = uid(); let sent = false;
     await modal({
       title: 'Request a loan', size: 'sm', subtitle: `You can borrow up to ${money(capacity)}.`,
-      body: `${moneyField({ name: 'amount', label: 'Amount you need', value: null })}
+      body: `${emg.available ? `<label class="check emergency-opt"><input type="checkbox" name="emergency"> <span><b>This is an emergency</b><small class="hint" style="display:block">Up to ${money(policy.emergencyLoanMax)}, once per cycle, even above your usual limit.</small></span></label>` : ''}
+        ${moneyField({ name: 'amount', label: 'Amount you need', value: null })}
         <label>Term (months)<input name="term" type="number" min="1" max="${policy.loanTermMonths}" value="${policy.loanTermMonths}" required></label>
         <label>Purpose<input name="purpose" autocomplete="off" placeholder="e.g. tuition, small business"></label>
         <p class="hint">Interest: ${policy.loanInterestRatePct}% per month ${policy.loanInterestMethod === 'declining' ? 'on the remaining balance' : 'on the original amount (flat)'}.</p>`,
       actions: [{ label: 'Cancel', value: false }, { label: 'Send request', kind: 'primary', onClick: async api => {
-        const f = api.form.elements; const c = parsePesos(f.amount.value);
+        const f = api.form.elements; const c = parsePesos(f.amount.value), emergency = !!f.emergency?.checked;
         if (!c) throw new Error('Enter the amount, e.g. 5,000.00.');
-        if (c > capacity) throw new Error(`That is above your limit of ${money(capacity)}.`);
-        await createLoan({ principal: c, termMonths: Number(f.term.value), purpose: f.purpose.value, key }); sent = true;
+        if (emergency && c > policy.emergencyLoanMax) throw new Error(`An emergency loan can be at most ${money(policy.emergencyLoanMax)}.`);
+        if (!emergency && c > capacity) throw new Error(`That is above your limit of ${money(capacity)}.${emg.available ? ' If this is an emergency, tick “This is an emergency”.' : ''}`);
+        if (emergency && !(f.purpose.value || '').trim()) throw new Error('Please say what the emergency is, so the council can decide.');
+        await createLoan({ principal: c, termMonths: Number(f.term.value), purpose: f.purpose.value, key, emergency }); sent = true;
       } }],
     });
     if (sent) { toast('Request sent. The officers will review it.', 'success'); tab = 'loans'; renderPortal(mount, ctx); }

@@ -9,13 +9,13 @@ import { session } from './auth.js';
 const POLICY_MAP = {                 // UI name           → stored name
   orgName: 'org_name', shareValue: 'share_value', minContribution: 'min_contribution', maxContribution: 'max_contribution',
   cycleMonths: 'cycle_months', loanInterestRatePct: 'loan_rate_pct', loanInterestMethod: 'loan_interest_method', loanMaxMultiplier: 'loan_multiplier', loanTermMonths: 'loan_term_months',
-  loanGraceDays: 'grace_days', socialFundAmount: 'social_fund_amount', penaltyRatePct: 'penalty_rate_pct', dividendPayoutPct: 'payout_pct',
+  loanGraceDays: 'grace_days', emergencyLoanMax: 'emergency_loan_max', socialFundAmount: 'social_fund_amount', penaltyRatePct: 'penalty_rate_pct', dividendPayoutPct: 'payout_pct',
   dualControlThreshold: 'dual_control_threshold', digitalMethods: 'digital_methods', requireDigitalReference: 'require_digital_ref',
 };
 export const DEFAULT_POLICY = {
   orgName: 'Cabalinadan High School CoMSCA', currency: 'PHP', shareValue: 10000, minContribution: 5000, maxContribution: 5_000_000,
   cycleMonths: 12, loanInterestRatePct: 2, loanInterestMethod: 'flat', socialFundAmount: 5000, loanMaxMultiplier: 3, loanTermMonths: 12, loanGraceDays: 15, penaltyRatePct: 1,
-  dividendPayoutPct: 70, dualControlThreshold: 500_000, digitalMethods: ['GCash', 'Maya', 'Bank Transfer'], requireDigitalReference: true,
+  dividendPayoutPct: 70, emergencyLoanMax: 3_000_000, dualControlThreshold: 500_000, digitalMethods: ['GCash', 'Maya', 'Bank Transfer'], requireDigitalReference: true,
 };
 export const toStoredPolicy = patch => Object.fromEntries(Object.entries(patch).filter(([k]) => POLICY_MAP[k]).map(([k, v]) => [POLICY_MAP[k], v]));
 const fromStored = v => { const out = { ...DEFAULT_POLICY }; for (const [ui, st] of Object.entries(POLICY_MAP)) if (v && v[st] !== undefined) out[ui] = v[st]; return out; };
@@ -127,8 +127,14 @@ export async function listLoans({ memberId = null, status = null } = {}) {
 }
 /** Staff pass memberId; a member's own request ignores it (the database uses their linked record). */
 export async function createLoan(input) {
-  const id = await rpc('rpc_request_loan', { p_member: input.memberId || null, p_principal: Math.round(Number(input.principal)), p_term: input.termMonths || null, p_purpose: input.purpose || null, p_key: keyOf(input) });
+  const id = await rpc('rpc_request_loan', { p_member: input.memberId || null, p_principal: Math.round(Number(input.principal)), p_term: input.termMonths || null, p_purpose: input.purpose || null, p_key: keyOf(input), ...(input.emergency ? { p_emergency: true } : {}) });
   invalidate(); return id;
+}
+/** Emergency loan: once per member per cycle, up to the policy's limit, even above the usual x-savings limit. */
+export function emergencyInfo(memberLoans, cycle, policy) {
+  const max = policy.emergencyLoanMax || 0;
+  const used = !!cycle && memberLoans.some(l => l.emergency && l.status !== 'rejected' && l.cycleId === cycle.id);
+  return { max, used, available: !!cycle && max > 0 && !used };
 }
 export async function approveLoan(id) { await rpc('rpc_decide_loan', { p_id: id, p_approve: true, p_reason: null }); invalidate(); }
 export async function rejectLoan(id, reason) { await rpc('rpc_decide_loan', { p_id: id, p_approve: false, p_reason: reason }); invalidate(); }

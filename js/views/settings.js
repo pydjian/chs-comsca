@@ -71,6 +71,7 @@ async function policyTab({ pane, user, ctx }) {
           <option value="flat" ${p.loanInterestMethod !== 'declining' ? 'selected' : ''}>Flat — rate × original amount × months</option>
           <option value="declining" ${p.loanInterestMethod === 'declining' ? 'selected' : ''}>Declining balance — rate × amount still owed</option></select>
           <span class="hint">Example: ₱15,000 for 3 months at 2.5% → flat ₱1,125 interest; declining ₱750. Applies to loans requested after this takes effect.</span></label>
+        ${moneyField({ name: 'emergencyLoanMax', label: 'Emergency loan limit', value: p.emergencyLoanMax, hint: 'Each member may take one emergency loan per cycle, up to this amount, even when it is more than their borrowing limit. Enter 0 to switch emergency loans off.' })}
         <label>Borrowing limit (× savings)<input name="loanMaxMultiplier" type="number" step="0.5" min="0.5" max="100" value="${p.loanMaxMultiplier}" required></label>
         <label>Default term (months)<input name="loanTermMonths" type="number" min="1" max="60" value="${p.loanTermMonths}" required></label>
         <label>Grace period (days)<input name="loanGraceDays" type="number" min="0" max="60" value="${p.loanGraceDays}" required></label></div></div>
@@ -88,7 +89,7 @@ async function policyTab({ pane, user, ctx }) {
 
   const LAB = { shareValue: ['Share value', 'c'], minContribution: ['Minimum contribution', 'c'], maxContribution: ['Maximum contribution', 'c'], cycleMonths: ['Cycle length (months)'],
     loanInterestRatePct: ['Loan interest %/mo'], loanInterestMethod: ['Interest method'], loanMaxMultiplier: ['Borrowing limit ×'], loanTermMonths: ['Default term (months)'], loanGraceDays: ['Grace days'],
-    penaltyRatePct: ['Late penalty %/mo'], dividendPayoutPct: ['Share-out %'], dualControlThreshold: ['Two-person approval from', 'c'], socialFundAmount: ['Social Fund per meeting', 'c'],
+    penaltyRatePct: ['Late penalty %/mo'], dividendPayoutPct: ['Share-out %'], dualControlThreshold: ['Two-person approval from', 'c'], socialFundAmount: ['Social Fund per meeting', 'c'], emergencyLoanMax: ['Emergency loan limit', 'c'],
     digitalMethods: ['Digital channels'], requireDigitalReference: ['Reference required'] };
   const fmt = (k, v) => k === 'loanInterestMethod' ? (v === 'declining' ? 'Declining balance' : 'Flat') : LAB[k][1] === 'c' ? money(v) : Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v);
 
@@ -98,12 +99,12 @@ async function policyTab({ pane, user, ctx }) {
     e.preventDefault(); err.textContent = '';
     const f = form.elements; const cents = n => parsePesos(f[n].value);
     const next = {
-      shareValue: cents('shareValue'), minContribution: cents('minContribution'), maxContribution: cents('maxContribution'), dualControlThreshold: cents('dualControlThreshold'), socialFundAmount: cents('socialFundAmount'),
+      shareValue: cents('shareValue'), minContribution: cents('minContribution'), maxContribution: cents('maxContribution'), dualControlThreshold: cents('dualControlThreshold'), socialFundAmount: cents('socialFundAmount'), emergencyLoanMax: cents('emergencyLoanMax'),
       cycleMonths: +f.cycleMonths.value, loanInterestRatePct: +f.loanInterestRatePct.value, loanInterestMethod: f.loanInterestMethod.value, loanMaxMultiplier: +f.loanMaxMultiplier.value,
       loanTermMonths: +f.loanTermMonths.value, loanGraceDays: +f.loanGraceDays.value, penaltyRatePct: +f.penaltyRatePct.value, dividendPayoutPct: +f.dividendPayoutPct.value,
       digitalMethods: f.digitalMethods.value.split(',').map(s => s.trim()).filter(Boolean), requireDigitalReference: f.requireDigitalReference.checked,
     };
-    if (['shareValue', 'minContribution', 'maxContribution', 'dualControlThreshold', 'socialFundAmount'].some(k => next[k] == null)) { err.textContent = 'Enter valid peso amounts.'; return; }
+    if (['shareValue', 'minContribution', 'maxContribution', 'dualControlThreshold', 'socialFundAmount', 'emergencyLoanMax'].some(k => next[k] == null)) { err.textContent = 'Enter valid peso amounts.'; return; }
     if (next.dividendPayoutPct > 100) { err.textContent = 'Share-out cannot exceed 100% of net income.'; return; }
     if (!next.digitalMethods.length) { err.textContent = 'Add at least one digital channel.'; return; }
     const changes = Object.keys(next).filter(k => JSON.stringify(next[k]) !== JSON.stringify(p[k]));
@@ -122,10 +123,10 @@ async function policyTab({ pane, user, ctx }) {
   });
 }
 
-const MONEY_KEYS = new Set(['share_value', 'min_contribution', 'max_contribution', 'dual_control_threshold', 'social_fund_amount']);
+const MONEY_KEYS = new Set(['share_value', 'min_contribution', 'max_contribution', 'dual_control_threshold', 'social_fund_amount', 'emergency_loan_max']);
 const STORED_LABELS = { org_name: 'Association name', share_value: 'Share value', min_contribution: 'Minimum contribution', max_contribution: 'Maximum contribution',
   cycle_months: 'Cycle length (months)', loan_rate_pct: 'Loan interest %/month', loan_interest_method: 'Interest method', loan_multiplier: 'Borrowing limit (× savings)', loan_term_months: 'Default loan term (months)', grace_days: 'Grace period (days)',
-  penalty_rate_pct: 'Late penalty %', payout_pct: 'Share-out % of net income', dual_control_threshold: 'Two-person approval from', social_fund_amount: 'Social Fund per meeting', digital_methods: 'Digital channels', require_digital_ref: 'Reference required' };
+  penalty_rate_pct: 'Late penalty %', payout_pct: 'Share-out % of net income', dual_control_threshold: 'Two-person approval from', social_fund_amount: 'Social Fund per meeting', emergency_loan_max: 'Emergency loan limit', digital_methods: 'Digital channels', require_digital_ref: 'Reference required' };
 
 /* policy decision buttons are wired at the end of policyTab via this helper */
 function wirePolicyDecisions(pane, ctx) {
