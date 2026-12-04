@@ -281,7 +281,7 @@ async function cyclesTab({ pane, user, ctx }) {
 async function alertsTab({ pane }) {
   const row = (await selectAll('org_settings').catch(() => [])).find(r => r.key === 'transparency_alerts');
   const on = row?.value === true;
-  pane.innerHTML = `<div class="card stack" style="max-width:640px">
+  pane.innerHTML = `<div class="card stack">
     <div style="display:flex;justify-content:space-between;gap:1rem;align-items:flex-start">
       <div><h3 style="margin:0">Notify everyone of posted transactions</h3>
         <p class="hint" style="margin:.3rem 0 0">When this is on, every member who has the app is notified of each <b>posted contribution</b>, each <b>posted loan payment</b> and each <b>loan released</b>, no matter whose it is. This keeps the association's transactions open to all members.</p></div>
