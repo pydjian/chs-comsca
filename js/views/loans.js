@@ -9,17 +9,18 @@ import {
 } from '../ui.js';
 import { can } from '../auth.js';
 import { openLoanForm } from '../loanform.js';
+import { openExtendRequest, openChangeReview } from '../loanchange.js';
 import { get, byIndex, all, uid } from '../db.js';
 import { reverseRepayment } from '../domain.js';
 import {
   getPolicy, activeCycle, listMembers, listLoans, createLoan, emergencyInfo, approveLoan, rejectLoan, disburseLoan,
-  recordRepayment, loanOutstanding, buildSchedule, loanDue, payoffQuote, payoffLoan,
+  recordRepayment, sendReminder, loanOutstanding, buildSchedule, loanDue, payoffQuote, payoffLoan,
 } from '../domain.js';
 import { today, balances } from '../ledger.js';
 import { memberSummaries, blankSummary, nextInstalment, loanOverdue, loanTotals } from '../queries.js';
 
 const L = { stage: null, q: '', filter: '', page: 1 };
-const STAGES = ['pending', 'approved', 'active', 'closed', 'all'];
+const STAGES = ['pending', 'approved', 'active', 'followup', 'closed', 'all'];
 
 export async function renderLoans(mount, ctx) {
   const user = ctx.user;
@@ -38,6 +39,10 @@ export async function renderLoans(mount, ctx) {
     closed: loans.filter(l => l.status === 'closed' || l.status === 'rejected'),
   };
   by.all = loans;
+  // Follow-up: loans whose next payment is late or falls due within a week, most overdue first.
+  const dueIn = l => { const nx = nextInstalment(l); return nx ? Math.round((new Date(nx.dueDate) - new Date(today())) / 864e5) : null; };
+  by.followup = by.active.filter(l => { const d = dueIn(l); return d != null && (d <= 7 || loanOverdue(l).count); })
+    .sort((a, b) => (loanOverdue(b).days - loanOverdue(a).days) || (dueIn(a) - dueIn(b)));
 
   const pStage = ctx.params.get('stage');
   if (pStage && STAGES.includes(pStage)) { L.stage = pStage; L.filter = ctx.params.get('filter') || ''; L.page = 1; }
@@ -63,6 +68,7 @@ export async function renderLoans(mount, ctx) {
       { id: 'pending', label: 'Needs approval', count: by.pending.length, hot: canApprove && by.pending.length > 0 },
       { id: 'approved', label: 'Ready to release', count: by.approved.length, hot: canRelease && by.approved.length > 0 },
       { id: 'active', label: 'Active', count: by.active.length },
+      { id: 'followup', label: 'Follow-up', count: by.followup.length, hot: by.followup.some(l => loanOverdue(l).count) },
       { id: 'closed', label: 'Closed & rejected', count: by.closed.length },
       { id: 'all', label: 'All', count: loans.length },
     ], L.stage)}
@@ -88,6 +94,12 @@ export async function renderLoans(mount, ctx) {
   function nextStep(l) {
     if (l.status === 'pending' && canApprove) return `<button class="btn sm primary" data-act="open" data-id="${l.id}">Review</button>`;
     if (l.status === 'approved' && canRelease) return `<button class="btn sm gold" data-act="release" data-id="${l.id}">Release funds</button>`;
+    if (l.status === 'active' && L.stage === 'followup') {
+      const m = memberOf.get(l.memberId), nx = nextInstalment(l), first = (m?.name || '').split(' ')[0], when = nx ? fmtDate(nx.dueDate) : '';
+      const msg = nx ? `Hello ${first}, a friendly reminder from ${policy.orgName}: your loan payment of ${pesosPlain(nx.owed)} ${dueIn(l) < 0 ? 'was due on' : 'is due on'} ${when}. Thank you!` : '';
+      const tel = (m?.contact || '').replace(/[^0-9+]/g, '');
+      return `${canRelease ? `<button class="btn sm" data-act="remind" data-id="${l.id}" title="Send a notification to the member's phone">${icon('bell', 15)}Remind</button>` : ''}${tel && msg ? ` <a class="btn sm" href="sms:${tel}?body=${encodeURIComponent(msg)}" title="Text ${esc(m.contact)}">${icon('arrowout', 15)}Text</a>` : ''}${canRelease ? ` <button class="btn sm primary" data-act="repay" data-id="${l.id}">Payment</button>` : ''}`;
+    }
     if (l.status === 'active' && canRelease) return `<button class="btn sm" data-act="repay" data-id="${l.id}">Record payment</button>`;
     return '';
   }
@@ -96,19 +108,19 @@ export async function renderLoans(mount, ctx) {
     const list = rows(); const p = paginate(list, L.page, pageSize(20)); L.page = p.page;
     const el = mount.querySelector('#llist');
     const emptyMsg = {
-      pending: ['Nothing is waiting for approval.', 'No pending requests'], approved: ['No approved loans are waiting for release.', 'Nothing to release'],
+      followup: ['No payments are late or due in the next 7 days.', 'All caught up'], pending: ['Nothing is waiting for approval.', 'No pending requests'], approved: ['No approved loans are waiting for release.', 'Nothing to release'],
       active: ['No active loans yet.', 'No active loans'], closed: ['Closed and rejected loans will appear here.', 'No history yet'], all: ['Create the first loan request to get started.', 'No loans yet'],
     }[L.stage];
     el.innerHTML = list.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable">
-      <thead><tr><th>Member</th><th class="num">Principal</th><th class="hide-m">Terms</th><th class="num">${L.stage === 'active' ? 'Balance' : 'Interest'}</th><th>${L.stage === 'active' ? 'Next due' : 'Status'}</th><th></th></tr></thead>
+      <thead><tr><th>Member</th><th class="num">Principal</th><th class="hide-m">Terms</th><th class="num">${L.stage === 'active' || L.stage === 'followup' ? 'Balance' : 'Interest'}</th><th>${L.stage === 'active' || L.stage === 'followup' ? 'Next due' : 'Status'}</th><th></th></tr></thead>
       <tbody>${p.rows.map(l => {
         const m = memberOf.get(l.memberId); const od = loanOverdue(l); const nx = nextInstalment(l); const t = loanTotals(l);
         return `<tr class="click" tabindex="0" data-id="${l.id}" aria-label="Open loan for ${esc(m?.name || '')}">
           <td class="lead" data-label="Member"><div class="cell-main">${esc(m?.name || '—')}</div><div class="cell-sub">${esc(m?.memberNo || '')}${l.purpose ? ' · ' + esc(l.purpose) : ''}</div></td>
           <td class="num" data-label="Principal">${money(l.principal)}</td>
           <td class="hide-m">${l.termMonths} mo · ${l.ratePct}%/mo</td>
-          <td class="num" data-label="${L.stage === 'active' ? 'Balance' : 'Interest'}">${L.stage === 'active' ? money(loanOutstanding(l)) : (l.schedule?.length ? money(t.interestTotal) : '—')}</td>
-          <td data-label="${L.stage === 'active' ? 'Next due' : 'Status'}">${L.stage === 'active' && nx
+          <td class="num" data-label="${L.stage === 'active' || L.stage === 'followup' ? 'Balance' : 'Interest'}">${L.stage === 'active' || L.stage === 'followup' ? money(loanOutstanding(l)) : (l.schedule?.length ? money(t.interestTotal) : '—')}</td>
+          <td data-label="${L.stage === 'active' || L.stage === 'followup' ? 'Next due' : 'Status'}">${(L.stage === 'active' || L.stage === 'followup') && nx
             ? `<div>${fmtDate(nx.dueDate)}</div>${od.count ? `<span class="badge danger">${od.days}d late</span>` : `<span class="cell-sub">${money(nx.owed)}</span>`}`
             : `${badgeForStatus(od.count ? 'overdue' : l.status)}${l.emergency ? ' <span class="badge warn">Emergency</span>' : ''}${l.status === 'pending' && l.principal >= policy.dualControlThreshold ? ' <span class="badge neutral" title="Needs a second officer">2-person</span>' : ''}`}</td>
           <td class="acts nolabel">${nextStep(l)}</td></tr>`;
@@ -125,6 +137,15 @@ export async function renderLoans(mount, ctx) {
       if (a === 'open') openLoan(b.dataset.id);
       else if (a === 'release') await releaseFlow(b.dataset.id);
       else if (a === 'repay') await repayFlow(b.dataset.id);
+      else if (a === 'remind') {
+        b.disabled = true;
+        try {
+          const r = await sendReminder(b.dataset.id);
+          if (r.queued) toast(r.devices ? 'Reminder sent to the member\'s device.' : 'Reminder queued. The member has not turned on device alerts yet, so use Text.', r.devices ? 'success' : 'info');
+          else toast({ no_account: 'This member has no app account, so use Text instead.', already_today: 'A reminder was already sent today.', no_key: 'Push is not set up yet (Settings → Transparency alerts). Use Text instead.' }[r.reason] || 'Nothing was sent.', 'info');
+        } catch (err) { toast(err.message, 'error'); }
+        b.disabled = false;
+      }
     }));
     bindPager(el, n => { L.page = n; paintList(); });
   }
@@ -225,6 +246,7 @@ export async function renderLoans(mount, ctx) {
     const projected = !loan.schedule.length;
     const sched = projected ? buildSchedule(loan.principal, loan.termMonths, loan.ratePct, today(), policy.loanGraceDays, loan.interestMethod) : loan.schedule;
     const dual = loan.principal >= policy.dualControlThreshold && loan.createdBy === user.id;
+    const chg = (await all('loanChanges').catch(() => [])).find(c => c.loanId === id && c.status === 'pending');
     const paidCount = loan.schedule.filter(r => r.paidPrincipal >= r.principal && r.paidInterest >= r.interest).length;
 
     const stages = [
@@ -248,6 +270,7 @@ export async function renderLoans(mount, ctx) {
           <div class="s ${cls(i)}" role="listitem"><span class="b">${cls(i) === 'done' ? icon('check', 14) : cls(i) === 'bad' ? icon('x', 14) : i + 1}</span><span>${s.k}</span><small>${esc(s.sub || '')}</small></div>`).join('')}</div></div>
         ${od.count ? alertBox('danger', `<b>${od.count} instalment${od.count > 1 ? 's' : ''} overdue</b> — ${money(od.amount)} past due, up to ${od.days} days late. Penalties accrue monthly.`) : ''}
         ${loan.status === 'pending' && dual ? alertBox('warn', '<b>Second officer required.</b> You prepared this loan, so another administrator must approve it (dual control).') : ''}
+        ${chg ? alertBox('warn', `<b>Extension requested</b>${chg.byMember ? ' by the member' : ''}: ${chg.newTerm} months. “${esc(chg.reason)}” <button class="btn sm" data-review>Review</button>`) : ''}
         ${loan.status === 'rejected' ? alertBox('danger', `<b>Rejected</b>${loan.rejectionReason ? ': ' + esc(loan.rejectionReason) : ''}`) : ''}
         <div class="grid g3">
           ${loan.status === 'active' ? kpi({ label: 'Balance', value: money(loanOutstanding(loan)), size: 'sm', tone: 'gold' }) : kpi({ label: 'Principal', value: money(loan.principal), size: 'sm' })}
@@ -269,10 +292,15 @@ export async function renderLoans(mount, ctx) {
         ${['pending', 'approved'].includes(loan.status) ? `<button class="btn" data-lform>${icon('file', 16)}Application form</button>` : ''}
         ${loan.status === 'pending' && canApprove ? `<button class="btn danger" data-reject>Reject</button><button class="btn primary" data-approve ${dual ? 'disabled title="A different officer must approve this loan"' : ''}>Approve loan</button>` : ''}
         ${loan.status === 'approved' && canRelease ? `<button class="btn gold" data-release>${icon('banknote', 16)}Release funds</button>` : ''}
+        ${loan.status === 'active' && canRelease && !chg ? `<button class="btn" data-extend>Extend loan</button>` : ''}
         ${loan.status === 'active' && canRelease ? `<button class="btn primary" data-repay>${icon('plus', 16)}Record payment</button>` : ''}
         <button class="btn" data-print>${icon('printer', 16)}Print</button>`,
     });
     d.foot.querySelector('[data-lform]')?.addEventListener('click', () => { d.close(); openLoanForm({ memberId: loan.memberId, loan }); });
+    d.foot.querySelector('[data-extend]')?.addEventListener('click', async () => { if (await openExtendRequest(loan)) { d.close(); openLoan(id); } });
+    d.body.querySelector('[data-review]')?.addEventListener('click', async () => {
+      if (await openChangeReview(chg, loan, { dualBlocked: loan.principal >= policy.dualControlThreshold && chg.requestedBy === user.id })) { d.close(); reload(); }
+    });
     d.foot.querySelector('[data-print]').addEventListener('click', () => printPage());
     d.body.querySelector('[data-revpay]')?.addEventListener('click', async e => {
       const rp = reps.find(x => x.id === e.currentTarget.dataset.revpay); let done = false;

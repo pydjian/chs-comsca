@@ -10,6 +10,8 @@ import {
 import { memberStatement, getPolicy, buildSchedule, activeCycle, loanOutstanding, createLoan, mySocialFund, emergencyInfo } from '../domain.js';
 import { byIndex, get, uid } from '../db.js';
 import { today } from '../ledger.js';
+import { openExtendRequest, cancelChange } from '../loanchange.js';
+import { all } from '../db.js';
 import { nextInstalment, loanOverdue, loanTotals } from '../queries.js';
 
 let tab = 'overview';
@@ -27,6 +29,7 @@ export async function renderPortal(mount, ctx) {
   ]);
   const loans = [...stmt.loans].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const activeLoans = loans.filter(l => l.status === 'active');
+  const waiting = new Map((await all('loanChanges').catch(() => [])).filter(c => c.status === 'pending').map(c => [c.loanId, c]));   // empty until migration 0021 is run
   const repayments = (await Promise.all(loans.map(l => byIndex('repayments', 'loanId', l.id)))).flat()
     .sort((a, b) => b.date.localeCompare(a.date));
   const m = stmt.member;
@@ -68,7 +71,9 @@ export async function renderPortal(mount, ctx) {
         <dt>Next payment</dt><dd>${nx ? `${money(nx.owed)} · ${fmtDate(nx.dueDate)}` : '—'}</dd>
         <dt>Interest rate</dt><dd>${l.ratePct}% per month (${l.interestMethod === 'declining' ? 'declining balance' : 'flat'})</dd></dl>
         <div class="progress" style="margin-top:.8rem" role="progressbar" aria-valuenow="${t.totalDue ? Math.round(t.totalPaid / t.totalDue * 100) : 0}" aria-valuemin="0" aria-valuemax="100"><i style="width:${t.totalDue ? Math.round(t.totalPaid / t.totalDue * 100) : 0}%"></i></div>
-        <p class="hint" style="margin-top:.4rem">${money(t.totalPaid)} paid of ${money(t.totalDue)}</p>`
+        <p class="hint" style="margin-top:.4rem">${money(t.totalPaid)} paid of ${money(t.totalDue)}</p>
+        ${waiting.has(l.id) ? `<div class="alert info" style="margin-top:.6rem"><span><b>Extension requested</b> — ${waiting.get(l.id).newTerm} months, waiting for the council.</span> <button class="btn sm" data-lcancel="${waiting.get(l.id).id}">Withdraw</button></div>`
+          : `<button class="btn sm" style="margin-top:.6rem" data-extend="${l.id}">Ask for more time</button>`}`
       : `<p class="hint">${l.status === 'pending' ? 'Waiting for approval by an administrator.' : l.status === 'approved' ? 'Approved. The treasurer will release the funds.' : l.status === 'rejected' ? `Not approved${l.rejectionReason ? ': ' + esc(l.rejectionReason) : '.'}` : `Fully repaid${l.closedAt ? ' on ' + fmtDate(l.closedAt) : ''}.`}</p>`}
     </div>`;
   }).join('') : emptyState('You have no loans. Use the estimator on the Overview tab to plan one.', { title: 'No loans', ic: 'landmark' });
@@ -176,6 +181,12 @@ export async function renderPortal(mount, ctx) {
         <td data-label="Status">${paid ? '<span class="badge ok">Paid</span>' : late ? '<span class="badge danger">Overdue</span>' : '<span class="badge neutral">Upcoming</span>'}</td></tr>`; }).join('')}</tbody></table></div></div>` });
   }));
 
+  mount.querySelectorAll('[data-extend]').forEach(b => b.addEventListener('click', async () => {
+    const loan = loans.find(x => x.id === b.dataset.extend); if (loan && await openExtendRequest(loan)) renderPortal(mount, ctx);
+  }));
+  mount.querySelectorAll('[data-lcancel]').forEach(b => b.addEventListener('click', async () => {
+    try { await cancelChange({ id: b.dataset.lcancel }); renderPortal(mount, ctx); } catch (e) { toast(e.message, 'error'); }
+  }));
   mount.querySelectorAll('[data-lform]').forEach(b => b.addEventListener('click', () => {
     const loan = loans.find(x => x.id === b.dataset.lform); if (loan && loan.memberId === user.memberId) openLoanForm({ memberId: user.memberId, loan });
   }));

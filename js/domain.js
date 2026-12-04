@@ -130,6 +130,9 @@ export async function createLoan(input) {
   const id = await rpc('rpc_request_loan', { p_member: input.memberId || null, p_principal: Math.round(Number(input.principal)), p_term: input.termMonths || null, p_purpose: input.purpose || null, p_key: keyOf(input), ...(input.emergency ? { p_emergency: true } : {}) });
   invalidate(); return id;
 }
+/** Officer sends a payment reminder to one member now. Resolves { queued, devices, reason }. */
+export const sendReminder = loanId => rpc('rpc_send_reminder', { p_loan: loanId });
+
 /** Emergency loan: once per member per cycle, up to the policy's limit, even above the usual x-savings limit. */
 export function emergencyInfo(memberLoans, cycle, policy) {
   const max = policy.emergencyLoanMax || 0;
@@ -158,6 +161,17 @@ export async function loanDue(loanId) {
   const rows = await rpc('rpc_loan_schedule', { p_loan: loanId });
   const out = rows.map(r => ({ n: r.n, dueDate: r.due_date, penalty: Number(r.penalty), interest: Number(r.interest), principal: Number(r.principal) }));
   return { rows: out, total: out.reduce((s, r) => s + r.penalty + r.interest + r.principal, 0), penalty: out.reduce((s, r) => s + r.penalty, 0) };
+}
+/* ---- Loan extension (restructuring) ---- */
+export async function previewLoanChange(loanId, term, firstDue) {
+  const r = await rpc('rpc_preview_loan_change', { p_loan: loanId, p_term: term, p_first_due: firstDue || null });
+  return { remaining: Number(r.remaining_principal), carried: Number(r.carried_interest), penalties: Number(r.penalties), firstDue: r.first_due, term: r.term, newInterest: Number(r.new_interest), oldInterestLeft: Number(r.old_interest_left),
+    rows: r.rows.map(x => ({ n: x.n, dueDate: x.due_date, principal: Number(x.principal), interest: Number(x.interest), total: Number(x.principal) + Number(x.interest) })) };
+}
+export async function requestLoanChange(loanId, term, reason) { const id = await rpc('rpc_request_loan_change', { p_loan: loanId, p_new_term: term, p_reason: reason }); invalidate(); return id; }
+export async function cancelLoanChange(id) { await rpc('rpc_cancel_loan_change', { p_id: id }); invalidate(); }
+export async function decideLoanChange(id, approve, { firstDue, waive, note } = {}) {
+  await rpc('rpc_decide_loan_change', { p_id: id, p_approve: approve, p_first_due: firstDue || null, p_waive_penalties: !!waive, p_note: note || null }); invalidate(); resetLedgerCache();
 }
 export function loanOutstanding(loan) {
   if (loan.status !== 'active') return 0;

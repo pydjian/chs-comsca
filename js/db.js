@@ -48,6 +48,8 @@ const loaders = {
   socialContributions: async () => (await selectAll('social_contributions', 'created_at')).map(mappers.socialContributions),
   socialRequests: async () => (await selectAll('social_requests', 'requested_at')).map(mappers.socialRequests),
   socialShares: async () => (await selectAll('social_shares', 'paid_at')).map(mappers.socialShares),
+  loanChanges: async () => (await selectAll('loan_changes', 'requested_at')).map(r => ({ id: r.id, loanId: r.loan_id, newTerm: r.new_term, reason: r.reason, status: r.status, requestedBy: r.requested_by, byMember: !!r.requested_by_member,
+    requestedAt: r.requested_at, decidedAt: r.decided_at, decisionNote: r.decision_note, firstDue: r.first_due, remaining: n(r.remaining_principal), waived: n(r.penalties_waived) })),
   audit: async () => (await selectAll('audit_log', 'seq')).map(mappers.audit),
   policies: async () => (await selectAll('policy_versions', 'version')).map(mappers.policies),
   loans: async () => {
@@ -57,7 +59,8 @@ const loaders = {
     for (const i of inst) {
       const principal = n(i.principal), interest = n(i.interest);
       const row = { n: i.n, dueDate: i.due_date, graceUntil: i.grace_until, principal, interest, total: principal + interest,
-        paidPrincipal: n(i.paid_principal), paidInterest: n(i.paid_interest), paidPenalty: n(i.paid_penalty) };
+        paidPrincipal: n(i.paid_principal), paidInterest: n(i.paid_interest), paidPenalty: n(i.paid_penalty), restructured: !!i.restructured };
+      if (row.restructured && !principal && !interest) continue;   // a replaced instalment with nothing paid: kept in the database, hidden here
       (by.get(i.loan_id) || by.set(i.loan_id, []).get(i.loan_id)).push(row);
     }
     return loans.map(l => {

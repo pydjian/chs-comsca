@@ -20,7 +20,7 @@ export async function renderSettings(mount, ctx) {
   const user = ctx.user;
   const avail = [
     can('policy.manage') && { id: 'policy', label: 'Policy', icon: 'sliders' },
-    can('policy.manage') && { id: 'alerts', label: 'Transparency alerts', icon: 'bell' },
+    can('policy.manage') && { id: 'alerts', label: 'Alerts', icon: 'bell' },
     can('cycle.manage') && { id: 'cycles', label: 'Cycles & share-out', icon: 'calendar' },
     can('user.manage') && { id: 'users', label: 'Users & access', icon: 'users' },
     can('user.manage') && { id: 'data', label: 'Records & export', icon: 'database' },
@@ -282,7 +282,16 @@ async function cyclesTab({ pane, user, ctx }) {
 async function alertsTab({ pane }) {
   const row = (await selectAll('org_settings').catch(() => [])).find(r => r.key === 'transparency_alerts');
   const on = row?.value === true;
-  pane.innerHTML = `<div class="card stack">
+  const rows = await selectAll('org_settings').catch(() => []);
+  const remOn = rows.find(r => r.key === 'reminders_on')?.value !== false, remDays = Number(rows.find(r => r.key === 'reminders_lead_days')?.value ?? 3), remReady = rows.some(r => r.key === 'reminders_on');
+  pane.innerHTML = `<div class="card stack" id="remCard"><h3 style="margin:0">Payment reminders</h3>
+      <p class="hint" style="margin:0">Members who have the app get a reminder on their own device before a loan payment is due, on the day, and when it is overdue (first day late, then a week later). Each reminder is sent once. Officers can also remind one member at any time from <b>Loans → Follow-up</b>.</p>
+      ${remReady ? '' : alertBox('warn', 'Run migration <b>0020_reminders.sql</b> to use this.')}
+      <form id="remForm" class="form-grid" style="align-items:end"><label class="check" style="min-height:0"><input type="checkbox" name="on" ${remOn ? 'checked' : ''} ${remReady ? '' : 'disabled'}> Send automatic reminders</label>
+        <label>Remind this many days before the due date<input name="days" type="number" min="0" max="14" value="${remDays}" ${remReady ? '' : 'disabled'}></label>
+        <div><button class="btn primary" type="submit" ${remReady ? '' : 'disabled'}>Save</button></div></form>
+      <p class="hint" style="margin:0">Reminders are delivered by the same push service as transparency alerts, so they need the push setup below to be finished, and each member must turn on Device alerts.</p></div>
+    <div class="card stack">
     <div style="display:flex;justify-content:space-between;gap:1rem;align-items:flex-start">
       <div><h3 style="margin:0">Notify everyone of posted transactions</h3>
         <p class="hint" style="margin:.3rem 0 0">When this is on, every member who has the app is notified of each <b>posted contribution</b>, each <b>posted loan payment</b> and each <b>loan released</b>, no matter whose it is. This keeps the association's transactions open to all members.</p></div>
@@ -296,7 +305,7 @@ async function alertsTab({ pane }) {
     <div class="card stack" id="pushCard"><h3 style="margin:0">Alerts when the app is closed (push)</h3>
       <p class="hint" style="margin:0">With this set up, a phone or computer is alerted for each posted transaction even when CoMSCA is closed. Each person still opts in on their own device from the bell.</p>
       <div id="pushStatus" class="hint">Checking…</div>
-      <form id="pushForm" class="stack-sm" autocomplete="off"><label>VAPID public key<input name="key" spellcheck="false" placeholder="Paste the public key (about 87 characters)"></label>
+      <form id="pushForm" class="stack-sm" autocomplete="off"><label>VAPID public key<input name="key" spellcheck="false" placeholder="Paste the public key"></label>
         <div><button class="btn primary" type="submit">Save key</button></div></form>
       <details><summary>How to set it up (once, about 10 minutes)</summary><ol class="hint" style="padding-left:1.1rem;display:grid;gap:.35rem">
         <li>On your computer, in a terminal: <code>npx web-push generate-vapid-keys</code>. Keep the <b>private</b> key secret.</li>
@@ -305,6 +314,12 @@ async function alertsTab({ pane }) {
         <li>Supabase Dashboard → Integrations → Cron → new job, every minute, type <b>Supabase Edge Function</b> → <code>push-notify</code>, with the header <code>x-push-secret</code> set to the same PUSH_SECRET.</li>
         <li>Paste the <b>public</b> key above and save. Then ask members to open the bell and turn on Device alerts once.</li></ol></details></div>`;
   loadPushStatus(pane);
+  pane.querySelector('#remForm')?.addEventListener('submit', async e => {
+    e.preventDefault(); const f = e.target, btn = f.querySelector('button'); btn.disabled = true;
+    try { await rpc('rpc_set_reminders', { p_on: f.on.checked, p_days: Number(f.days.value) }); invalidate(); toast('Reminder settings saved.', 'success'); }
+    catch (err) { toast(err.message, 'error'); }
+    btn.disabled = false;
+  });
   pane.querySelector('#pushForm')?.addEventListener('submit', async e => {
     e.preventDefault(); const btn = e.target.querySelector('button'); btn.disabled = true;
     try { await rpc('rpc_set_push_key', { p_key: e.target.key.value }); invalidate(); toast(e.target.key.value.trim() ? 'Push key saved.' : 'Push key removed.', 'success'); await loadPushStatus(pane); }

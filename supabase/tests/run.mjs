@@ -409,6 +409,13 @@ await test('a member can request their own emergency loan, and ordinary loans ar
   eq((await su(`select is_emergency e, requested_by_member r from loans where id=$1`, [mine]))[0].e, true);
   eq((await su(`select count(*)::int n from loans where is_emergency = false and principal = 120000`))[0].n >= 1, true);
 });
+await test('approving an emergency loan skips the savings-cover rule (member has no savings); the loan can then be released', async () => {
+  const L = (await su(`select id from loans where member_id=$1 and is_emergency and status='pending' limit 1`, [M9]))[0].id;
+  eq((await su(`select public.member_savings($1)::int s`, [M9]))[0].s, 0);
+  await rpc(A1, 'rpc_decide_loan', L, true, null);
+  eq((await su(`select status from loans where id=$1`, [L]))[0].status, 'approved');
+  eq((await su(`select count(*)::int n from audit_log where action='loan.approve' and detail->>'emergency'='true'`))[0].n, 1);
+});
 await test('members see the emergency limit in the public policy; the policy rejects a silly value', async () => {
   eq((await rpc(MU, 'rpc_public_policy')).emergency_loan_max, 3000000);
   await rejects(rpc(A1, 'rpc_propose_policy', JSON.stringify({ emergency_loan_max: -1 }), (await su(`select (current_date + 1)::text d`))[0].d, null), /Emergency loan limit/);
@@ -468,6 +475,90 @@ await test('push status is for administrators only', async () => {
   const st = await rpc(A1, 'rpc_push_status'); eq(st.pending >= 1, true); eq(st.devices, 1);
 });
 await rpc(A1, 'rpc_set_transparency', false); await rpc(A1, 'rpc_set_push_key', '');
+
+console.log('\nPayment reminders');
+let RL, RU;
+await test('reminders queue privately for the member: due soon, due today, overdue; each once', async () => {
+  RL = (await su(`select id from loans where member_id=$1 and status='active' and purpose='Queue test'`, [M2]))[0].id;
+  RU = (await su(`select id from profiles where member_id=$1`, [M2]))[0].id;
+  await rpc(A1, 'rpc_set_push_key', PK);
+  await su(`delete from push_outbox`);
+  await su(`update loan_installments set due_date = current_date + 2, grace_until = current_date + 5 where loan_id=$1 and n=1`, [RL]);
+  await su(`update loan_installments set due_date = current_date + 90, grace_until = current_date + 93 where loan_id=$1 and n>1`, [RL]);
+  eq((await su(`select public.run_payment_reminders() n`))[0].n, 1);
+  let o = (await su(`select * from push_outbox`))[0];
+  eq(o.ref, `rem:${RL}:1:pre`); eq(o.user_id, RU); eq(o.title, 'Payment due soon');
+  if (!/Your loan payment of ₱\d[\d,]*\.\d\d is due on /.test(o.body)) throw new Error(o.body);
+  eq((await su(`select public.run_payment_reminders() n`))[0].n, 0, 'sent twice:');
+  await su(`update loan_installments set due_date = current_date, grace_until = current_date + 3 where loan_id=$1 and n=1`, [RL]);
+  eq((await su(`select public.run_payment_reminders() n`))[0].n, 1);
+  await su(`update loan_installments set due_date = current_date - 10, grace_until = current_date - 7 where loan_id=$1 and n=1`, [RL]);
+  eq((await su(`select public.run_payment_reminders() n`))[0].n, 1);
+  eq((await su(`select string_agg(split_part(ref, ':', 4), ',' order by id) k from push_outbox`))[0].k, 'pre,due,late7');
+});
+await test('reminders respect the on/off switch and the push key; only administrators change the settings', async () => {
+  await rejects(rpc(T, 'rpc_set_reminders', false, 3), /denied|permission|role|allowed/i);
+  await rejects(rpc(A1, 'rpc_set_reminders', true, 99), /0 to 14/);
+  await su(`delete from push_outbox`);
+  await su(`update loan_installments set due_date = current_date + 1, grace_until = current_date + 4 where loan_id=$1 and n=1`, [RL]);
+  await rpc(A1, 'rpc_set_reminders', false, 3); eq((await su(`select public.run_payment_reminders() n`))[0].n, 0, 'off:');
+  await rpc(A1, 'rpc_set_reminders', true, 3); await rpc(A1, 'rpc_set_push_key', '');
+  eq((await su(`select public.run_payment_reminders() n`))[0].n, 0, 'no key:');
+  await rpc(A1, 'rpc_set_push_key', PK); eq((await su(`select public.run_payment_reminders() n`))[0].n, 1);
+});
+await test('an officer can remind one member now (once a day); members cannot send reminders; run_payment_reminders is not callable by the app', async () => {
+  await su(`delete from push_outbox`);
+  const r = await rpc(T, 'rpc_send_reminder', RL); eq(r.queued, true);
+  eq((await su(`select user_id from push_outbox`))[0].user_id, RU);
+  const r2 = await rpc(T, 'rpc_send_reminder', RL); eq(r2.queued, false); eq(r2.reason, 'already_today');
+  await rejects(rpc(MU, 'rpc_send_reminder', RL), /denied|permission|role|allowed/i);
+  await rejects(as(T, `select public.run_payment_reminders()`), /permission denied/);
+  eq((await su(`select count(*)::int n from audit_log where action='loan.reminder'`))[0].n, 2);
+  await rpc(A1, 'rpc_set_push_key', '');
+});
+
+console.log('\nLoan extension');
+let CH;
+await test('a member can preview and ask to extend their own loan; the preview matches what is applied', async () => {
+  await su(`update loan_installments set due_date = current_date - 20, grace_until = current_date - 17 where loan_id=$1 and n=1`, [RL]);
+  const pv = await rpc(MU2, 'rpc_preview_loan_change', RL, 6, null);
+  eq(pv.rows.length, 6); eq(pv.remaining_principal > 0, true);
+  eq(pv.rows.reduce((a, x) => a + x.principal, 0), pv.remaining_principal, 'principal adds up:');
+  await rejects(rpc(MU, 'rpc_preview_loan_change', RL, 6, null), /not found/i);
+  await rejects(rpc(MU2, 'rpc_request_loan_change', RL, 6, ' '), /why/i);
+  await rejects(rpc(MU2, 'rpc_request_loan_change', RL, 99, 'Need more time'), /months/);
+  CH = await rpc(MU2, 'rpc_request_loan_change', RL, 6, 'Crop failed this season');
+  await rejects(rpc(MU2, 'rpc_request_loan_change', RL, 5, 'Again please'), /already waiting/);
+  eq((await sel(MU2, `select * from loan_changes`)).length, 1);
+  eq((await sel(MU, `select * from loan_changes`)).length, 0);
+});
+await test('members cannot decide; approval needs the penalty waiver, then replaces only the unpaid schedule', async () => {
+  await rejects(rpc(MU2, 'rpc_decide_loan_change', CH, true, null, true, null), /denied|permission|role|allowed/i);
+  const pen = (await su(`select coalesce(sum(penalty),0)::bigint p from loan_due($1, current_date)`, [RL]))[0].p;
+  if (Number(pen) > 0) await rejects(rpc(T, 'rpc_decide_loan_change', CH, true, null, false, null), /waive/i);
+  const pv = await rpc(T, 'rpc_preview_loan_change', RL, 6, null);
+  await rpc(T, 'rpc_decide_loan_change', CH, true, null, true, 'Approved by council');
+  const rows = await su(`select * from loan_installments where loan_id=$1 order by n`, [RL]);
+  eq(rows.filter(x => Number(x.principal) > Number(x.paid_principal)).length, 6, 'new rows:');
+  eq(rows.filter(x => x.restructured).length, 3, 'closed rows:');
+  eq(rows.reduce((a, x) => a + Number(x.principal), 0) > 0, true);
+  eq(rows.reduce((a, x) => a + Number(x.principal), 0), Number(pv.remaining_principal) + rows.reduce((a, x) => a + Number(x.paid_principal), 0), 'principal kept:');
+  eq((await su(`select coalesce(sum(penalty),0)::bigint p from loan_due($1, current_date + 400)`, [RL]))[0].p > 0, true, 'future instalments still carry penalties:');
+  const c = (await su(`select * from loan_changes where id=$1`, [CH]))[0];
+  eq(c.status, 'approved'); eq(c.after_schedule.length >= 6, true); eq(c.before_schedule.length > 0, true);
+  eq((await su(`select term_months, restructure_count from loans where id=$1`, [RL]))[0].restructure_count, 1);
+  await rejects(rpc(T, 'rpc_decide_loan_change', CH, true, null, true, null), /not waiting/);
+  eq((await su(`select count(*)::int n from audit_log where action like 'loan.change.%'`))[0].n, 2);
+});
+await test('a request can be declined only with a reason, and cancelled by the member', async () => {
+  const C2 = await rpc(MU2, 'rpc_request_loan_change', RL, 4, 'Still short');
+  await rejects(rpc(T, 'rpc_decide_loan_change', C2, false, null, false, ''), /reason/i);
+  await rpc(MU2, 'rpc_cancel_loan_change', C2);
+  eq((await su(`select status from loan_changes where id=$1`, [C2]))[0].status, 'cancelled');
+  const C3 = await rpc(MU2, 'rpc_request_loan_change', RL, 4, 'Still short');
+  await rpc(T, 'rpc_decide_loan_change', C3, false, null, false, 'Pay the arrears first');
+  eq((await su(`select status from loan_changes where id=$1`, [C3]))[0].status, 'rejected');
+});
 
 console.log('\nTwo-step verification gate');
 const aal = v => db.query(`select set_config('request.jwt.claim.aal', $1, false)`, [v]);

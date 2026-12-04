@@ -112,3 +112,23 @@ Run in the Supabase SQL editor, in order: `0014_mfa_gate.sql`, then `0015_assemb
 - **Two-step verification (authenticator app):** the shield button in the sidebar (or More menu on phones). Uses Supabase Auth TOTP (Authentication → Multi-Factor must have TOTP enabled; it is by default). Migration 0014 makes the *database* refuse a password-only session for any account that has a verified authenticator, so it cannot be bypassed from the browser. Lost phone: another administrator uses Settings → Users → **Reset 2-step**. If the only administrator is locked out: Supabase dashboard → Authentication → Users → the user → remove the factor (or `delete from auth.mfa_factors where user_id = '<id>';`).
 - **Idle sign-out:** unchanged at 10 minutes, now also checked when a phone wakes or a tab returns (timers pause while a device sleeps).
 - **Assembly:** announcements, meeting minutes (draft → final, final is locked) and secret-ballot votes (one ballot per active member, changeable until closed; results hidden until the vote closes; the audit log records that someone voted, never what).
+
+## Loan application form
+
+Members can print a loan application form from **Portal → Overview → Print application form** (uses the estimator's amount and term) or from a pending/approved loan card. Officers get it from **Members → member → Loan form** and from a loan's drawer. It is pre-filled with the member's details, savings, loan balance, maximum loanable and repayment estimate, with an applicant certification, a "For council use" section, and signature lines for the **Chairman, Record-keeper and Treasurer**. Signatory names are optional and remembered on that device only. Use **Print / save as PDF**.
+
+## Transparency alerts (migration 0016)
+
+Run `supabase/migrations/0016_transparency.sql` in the Supabase SQL editor (after 0015). Then, as an administrator, open **Settings → Transparency alerts** and switch it on. Every signed-in member then sees each posted contribution, loan payment and released loan (member name, amount, time) in the bell, and gets a device notice if they turned on **Device alerts** on that device. Members cannot read other people's records directly; they only get this narrow feed from `rpc_transparency_feed`. Reversed transactions, withdrawals and social-fund entries are not announced. Alerts arrive while the app is open or installed and running; waking a fully closed app needs a server-side push service, which this app does not have. Changing the switch is audited.
+
+## Push to closed apps (migration 0017) and the year-end report
+
+**Push.** Run `supabase/migrations/0017_push.sql` after 0016. Then set up the sender once (the same steps are in Settings → Transparency alerts → "How to set it up"): generate VAPID keys with `npx web-push generate-vapid-keys`; `supabase secrets set VAPID_PUBLIC_KEY=… VAPID_PRIVATE_KEY=… VAPID_SUBJECT=mailto:you@example.com PUSH_SECRET=<long random text>`; `supabase functions deploy push-notify --no-verify-jwt`; add a Supabase Cron job (every minute, type "Supabase Edge Function", `push-notify`, header `x-push-secret` = PUSH_SECRET); paste the public key in Settings. Members then turn on **Device alerts** once from the bell. The private key and the service-role key never reach the browser or the database. Test the queue logic with `node tests/push.mjs` (from `supabase/`).
+
+**Year-end report.** Reports → **Year-end report** opens a printable annual report for the selected cycle (or the latest closed one): highlights, income and expenses, savings and loans, share-out with each member's dividend, Social Fund, a books-integrity statement, and signature lines for the Treasurer, Record-keeper and Chairman.
+
+## Emergency loan (migration 0018)
+
+Run `supabase/migrations/0018_emergency_loan.sql` after 0017. Every member may take **one emergency loan per cycle**, up to the **Emergency loan limit** set in **Settings → Policy** (default ₱30,000; enter 0 to switch it off). It may be more than the member's usual ×-savings limit but never more than the emergency limit. It is otherwise an ordinary loan (council approval, release, schedule, interest). A rejected request does not use up the privilege. Changing the limit goes through the normal two-administrator policy approval. Members tick "This is an emergency" when requesting; officers get the same option on **New loan request**; the printed application form shows Regular / Emergency.
+
+Approving an emergency loan skips the "member's savings no longer cover this loan" check (migration `0019_emergency_approval.sql`, run after 0018). It is held to the emergency limit that applied when it was requested instead. Regular loans are checked as before.

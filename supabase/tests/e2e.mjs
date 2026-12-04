@@ -259,6 +259,32 @@ check('loan payment reversed from the loan drawer', (await until(`select count(*
 await p.evaluate(async () => { const D = await import('/js/domain.js'); const l = (await D.listLoans({ status: 'active' }))[0]; const due = await D.loanDue(l.id); await D.recordRepayment({ loanId: l.id, amount: due.total, method: 'cash' }); });
 check('test loan settled again before closing the cycle', (await q1(`select count(*)::int n from loans where status='active'`)).n === 0);
 
+console.log('\nPayment follow-up and loan extension');
+await login('tess', 'tess treasurer pw');
+const XL = await p.evaluate(async () => { const D = await import('/js/domain.js'); const m = (await D.listMembers())[0]; const id = await D.createLoan({ memberId: m.id, principal: 60000, termMonths: 3, purpose: 'Extend test' }); await D.approveLoan(id); await D.disburseLoan(id); return id; });
+await db.query(`update loan_installments set due_date = current_date - 20, grace_until = current_date - 5 where loan_id=$1 and n=1`, [XL]);
+await go('loans?stage=followup'); await p.waitForSelector('[data-act=remind]');
+check('Follow-up tab lists the late loan with Remind and Payment buttons', (await p.$$('[data-act=remind]')).length >= 1 && (await p.$$('[data-act=repay]')).length >= 1 && /Follow-up/.test(await p.textContent('.tabs')));
+await login('m001', 'maria member pass'); await go('me'); await p.click('[data-tab=loans]'); await p.waitForSelector('[data-extend]');
+await p.click('[data-extend]'); await p.waitForSelector('.modal [name=term]'); await p.waitForSelector('#lcPrev table', { timeout: 10000 });
+check('member sees the new schedule before asking', /Interest on the new schedule/.test(await p.textContent('#lcPrev')) && (await p.$$('#lcPrev tbody tr')).length === 6);
+await p.fill('.modal [name=term]', '6'); await p.press('.modal [name=term]', 'Tab'); await p.fill('.modal [name=reason]', 'Harvest was delayed'); await p.click('.modal .btn.primary'); await p.waitForTimeout(900);
+check('extension request is saved as pending', (await until(`select status from loan_changes where loan_id='${XL}'`, r => r)).status === 'pending');
+await go('me'); await p.click('[data-tab=loans]'); await p.waitForSelector('[data-lcancel]');
+check('member sees the request is waiting', /Extension requested/.test(await p.textContent('#tabBody')));
+await login('tess', 'tess treasurer pw'); await go('loans?stage=followup'); await p.click('tr.click >> nth=0'); await p.waitForSelector('[data-review]'); await p.click('[data-review]'); await p.waitForSelector('.modal [name=waive]');
+await p.click('.modal .btn.primary'); await p.waitForTimeout(500);
+check('approving without waiving penalties is refused', /Tick|waive/i.test(await p.textContent('.modal')));
+await p.click('.modal [name=waive]'); await p.click('.modal .btn.primary'); await p.waitForTimeout(1200);
+check('extension approved: unpaid schedule replaced by 6 new instalments', (await until(`select count(*)::int n from loan_installments where loan_id='${XL}' and not restructured and principal > 0`, r => r.n === 6)).n === 6);
+check('extension recorded on the loan', (await q1(`select restructure_count c, term_months t from loans where id=$1`, [XL])).c === 1);
+await login('admin', PW); await go('settings?tab=alerts'); await p.waitForSelector('#remForm');
+await p.fill('#remForm [name=days]', '5'); await p.click('#remForm button'); await p.waitForTimeout(900);
+check('reminder settings save', (await q1(`select value::text v from org_settings where key='reminders_lead_days'`)).v === '5');
+await login('tess', 'tess treasurer pw');
+await p.evaluate(async (id) => { const D = await import('/js/domain.js'); const due = await D.loanDue(id); await D.recordRepayment({ loanId: id, amount: due.total, method: 'cash' }); }, XL);
+check('extended loan can be paid off and closes', (await until(`select status from loans where id='${XL}'`, r => r.status === 'closed')).status === 'closed');
+
 console.log('\nImport, payroll export, statements, notifications');
 {
   const U = await p.evaluate(async () => { const I = await import('/js/importer.js');
@@ -431,8 +457,8 @@ console.log('\nRisk analytics');
 await go('dashboard'); await p.screenshot({ path: OUT + '18-dash.png', fullPage: true });
 await p.setViewportSize({ width: 390, height: 800 }); await go('dashboard'); check('mobile: Install app pill is in the top bar', await p.isVisible('#installPill')); await p.screenshot({ path: OUT + '19-mobile-dash.png' });
 console.log('\nMobile sweep (390px)');
-for (const [route, tab] of [['dashboard'], ['members'], ['collections'], ['collections', 'expenses'], ['collections', 'history'], ['loans'], ['social'], ['reports'], ['audit'], ['settings'], ['settings', 'policy'], ['settings', 'cycles']]) {
-  await go(route + (tab ? '?tab=' + tab : '')); await p.waitForTimeout(500);
+for (const [route, tab, extra] of [['dashboard'], ['members'], ['collections'], ['collections', 'expenses'], ['collections', 'history'], ['loans'], ['social'], ['reports'], ['audit'], ['settings'], ['settings', 'policy'], ['settings', 'cycles'], ['loans', null, 'stage=followup'], ['reports', 'risk'], ['settings', 'alerts'], ['settings', 'users'], ['settings', 'data']]) {
+  await go(route + (tab ? '?tab=' + tab : extra ? '?' + extra : '')); await p.waitForTimeout(500);
   const o = await p.evaluate(() => { const W = document.documentElement.clientWidth; const bad = [];
     document.querySelectorAll('body *').forEach(e => { const r = e.getBoundingClientRect(); if (r.width && (r.right > W + 1) && !e.closest('.tbl-wrap,.tabs,.bars,.sidebar,.toasts')) bad.push((e.className && String(e.className).slice(0, 40)) + '<' + e.tagName.toLowerCase() + '>'); });
     return { sw: document.documentElement.scrollWidth, W, bad: [...new Set(bad)].slice(0, 5) }; });
@@ -440,6 +466,14 @@ for (const [route, tab] of [['dashboard'], ['members'], ['collections'], ['colle
   await p.screenshot({ path: OUT + `m-${route}${tab ? '-' + tab : ''}.png`, fullPage: true });
 }
 await login('m001', 'maria member pass'); await p.screenshot({ path: OUT + '20-mobile-portal.png' });
+for (const tb of ['overview', 'savings', 'loans', 'statement', 'social']) {
+  await go('me'); await p.click(`[data-tab=${tb}]`).catch(() => {}); await p.waitForTimeout(600);
+  const o = await p.evaluate(() => { const W = document.documentElement.clientWidth; const bad = [];
+    document.querySelectorAll('body *').forEach(e => { const r = e.getBoundingClientRect(); if (r.width && (r.right > W + 1) && !e.closest('.tbl-wrap,.tabs,.bars,.sidebar,.toasts')) bad.push((e.className && String(e.className).slice(0, 40)) + '<' + e.tagName.toLowerCase() + '>'); });
+    return { sw: document.documentElement.scrollWidth, W, bad: [...new Set(bad)].slice(0, 5) }; });
+  check(`mobile portal/${tb}: no horizontal overflow ${o.bad.join(' ')}`, o.sw <= o.W + 1 && o.bad.length === 0);
+  await p.screenshot({ path: OUT + `m-portal-${tb}.png`, fullPage: true });
+}
 await p.click('#bellBtn'); await p.waitForSelector('.modal');
 check('member bell opens', /Notifications/.test(await p.textContent('.modal h3')));
 await p.click('.modal [data-close]'); await p.waitForTimeout(150);

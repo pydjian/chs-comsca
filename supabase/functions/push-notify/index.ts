@@ -24,6 +24,7 @@ Deno.serve(async (req) => {
   try {
     const result = await drain({
       sb,
+      before: () => sb.rpc('run_payment_reminders'),
       send: async (s: { endpoint: string; p256dh: string; auth: string }, payload: unknown) => {
         try { const r = await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(payload), { TTL: 86400, urgency: 'normal' }); return { status: r.statusCode }; }
         catch (e) { return { status: (e as { statusCode?: number }).statusCode ?? 0 }; }

@@ -51,6 +51,13 @@ await test('payload carries title, body and the same tag the app uses', async ()
   const t = mk(), got = []; await drain({ sb: fakeSb(t), send: async (s, p) => { if (s.id === 'a') got.push(p); return { status: 201 }; } });
   eq(got[0], { title: 'Contribution posted', body: 'A paid', tag: 't:c:1', url: '#/' });
 });
+await test('a private notice goes only to its owner\'s devices; reminders hook runs first and cannot break delivery', async () => {
+  const t = mk(); t.push_outbox = [{ id: 1, title: 'Payment due', body: 'x', tag: 'u:1', sent_at: null, user_id: 'u1' }];
+  t.push_subscriptions = [{ id: 'a', user_id: 'u1', endpoint: 'https://p/a', p256dh: 'k', auth: 's' }, { id: 'b', user_id: 'u2', endpoint: 'https://p/b', p256dh: 'k', auth: 's' }, { id: 'c', user_id: 'u1', endpoint: 'https://p/c', p256dh: 'k', auth: 's' }];
+  const got = []; let ran = 0;
+  const r = await drain({ sb: fakeSb(t), before: async () => { ran++; throw new Error('db hiccup'); }, send: async s => { got.push(s.id); return { status: 201 }; } });
+  eq(got.sort(), ['a', 'c']); eq(r.delivered, 2); eq(ran, 1);
+});
 await test('respects the batch size', async () => {
   const t = mk(); const r = await drain({ sb: fakeSb(t), send: async () => ({ status: 201 }), batch: 1 }); eq(r.rows, 1); eq(t.push_outbox.filter(x => x.sent_at === null).length, 1);
 });
