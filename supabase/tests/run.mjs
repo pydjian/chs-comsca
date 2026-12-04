@@ -351,6 +351,38 @@ await test('audit trail records who voted, never what', async () => {
 });
 await test('nobody is signed in: nothing is readable', async () => { eq((await sel(NOBODY, `select count(*)::int n from polls`))[0].n, 0); });
 
+console.log('\nTransparency alerts');
+await test('off by default: the feed is empty for everyone', async () => {
+  const r = await as(MU, `select * from public.rpc_transparency_feed()`); eq(r.rows.length, 0);
+});
+await test('only an administrator can switch it', async () => {
+  await rejects(rpc(T, 'rpc_set_transparency', true), /denied|permission|role|allowed/i);
+  await rejects(rpc(MU, 'rpc_set_transparency', true), /denied|permission|role|allowed/i);
+  await rpc(A1, 'rpc_set_transparency', true);
+  eq((await sel(MU, `select value from org_settings where key = 'transparency_alerts'`))[0].value, true);
+  await rejects(as(A1, `update org_settings set value = 'false'::jsonb`), /permission denied/);
+});
+await test('on: a member sees everyone\'s posted payments and loans, names and amounts only', async () => {
+  const r = await sel(MU, `select * from public.rpc_transparency_feed()`);
+  const kinds = new Set(r.map(x => x.kind));
+  for (const k of ['contribution', 'repayment', 'loan']) if (!kinds.has(k)) throw new Error('missing ' + k + ' in feed');
+  if (!r.some(x => x.member_name && x.amount > 0)) throw new Error('no names/amounts');
+  eq(Object.keys(r[0]).sort().join(), 'amount,at,id,kind,member_name');
+  const own = r.filter(x => x.id.startsWith('c:')).length, all = (await su(`select count(*)::int n from savings_transactions where kind='contribution' and reversed_at is null`))[0].n;
+  eq(own, Math.min(all, 100), 'contributions in feed:');
+});
+await test('reversed payments are not announced', async () => {
+  const rv = await su(`select r.id from repayments r join repayment_reversals x on x.repayment_id = r.id limit 1`);
+  if (rv.length) { const f = await sel(MU, `select id from public.rpc_transparency_feed()`); if (f.some(x => x.id === 'r:' + rv[0].id)) throw new Error('reversed repayment announced'); }
+});
+await test('signed-out callers get nothing, and the change is audited', async () => {
+  await rejects(as(NOBODY, `select * from public.rpc_transparency_feed()`), /signed in|denied/i);
+  eq((await su(`select count(*)::int n from audit_log where action = 'settings.transparency'`))[0].n, 1);
+});
+await test('off again: the feed is empty', async () => {
+  await rpc(A1, 'rpc_set_transparency', false); eq((await sel(MU, `select * from public.rpc_transparency_feed()`)).length, 0);
+});
+
 console.log('\nTwo-step verification gate');
 const aal = v => db.query(`select set_config('request.jwt.claim.aal', $1, false)`, [v]);
 await test('no factor: a password session works as before', async () => { await aal('aal1'); eq(await rpc(AU, 'app_role'), 'auditor'); });

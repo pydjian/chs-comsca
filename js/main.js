@@ -399,6 +399,7 @@ async function refreshBell() {
 function initBell() {
   document.getElementById('bellBtn').addEventListener('click', openBell);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshBell(); });
+  setInterval(() => { if (!document.hidden) refreshBell(); }, 60_000);       // picks up newly posted transactions while the app is open
   navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.type === 'goto') location.hash = String(e.data.href || '#/').replace(/^[^#]*/, ''); });
 }
 

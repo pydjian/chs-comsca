@@ -6,7 +6,8 @@ import {
   badgeForStatus, emptyState, alertBox, fmtDate, fmtDateTime, daysBetween, download, toCSV, pesosPlain,
 } from '../ui.js';
 import { session, can, createUser, listUsers, resetPassword, resetUserMfa, setUserStatus, ROLES, CAPS } from '../auth.js';
-import { all } from '../db.js';
+import { all, invalidate } from '../db.js';
+import { rpc, selectAll } from '../supa.js';
 import {
   getPolicy, proposePolicy, decidePolicy, listPolicyVersions, listCycles, activeCycle, createCycle, updateCycle, addMonths, closeCycle, listMembers, payDividend, socialShareOut,
 } from '../domain.js';
@@ -19,6 +20,7 @@ export async function renderSettings(mount, ctx) {
   const user = ctx.user;
   const avail = [
     can('policy.manage') && { id: 'policy', label: 'Policy', icon: 'sliders' },
+    can('policy.manage') && { id: 'alerts', label: 'Transparency alerts', icon: 'bell' },
     can('cycle.manage') && { id: 'cycles', label: 'Cycles & share-out', icon: 'calendar' },
     can('user.manage') && { id: 'users', label: 'Users & access', icon: 'users' },
     can('user.manage') && { id: 'data', label: 'Records & export', icon: 'database' },
@@ -33,6 +35,7 @@ export async function renderSettings(mount, ctx) {
   const pane = mount.querySelector('#pane');
   const env = { pane, user, ctx, mount };
   if (ST.tab === 'policy') await policyTab(env);
+  else if (ST.tab === 'alerts') await alertsTab(env);
   else if (ST.tab === 'cycles') await cyclesTab(env);
   else if (ST.tab === 'users') await usersTab(env);
   else await dataTab(env);
@@ -274,6 +277,29 @@ async function cyclesTab({ pane, user, ctx }) {
 }
 
 /* ====================================================================== Users */
+/* ====================================================================== Transparency alerts */
+async function alertsTab({ pane }) {
+  const row = (await selectAll('org_settings').catch(() => [])).find(r => r.key === 'transparency_alerts');
+  const on = row?.value === true;
+  pane.innerHTML = `<div class="card stack" style="max-width:640px">
+    <div style="display:flex;justify-content:space-between;gap:1rem;align-items:flex-start">
+      <div><h3 style="margin:0">Notify everyone of posted transactions</h3>
+        <p class="hint" style="margin:.3rem 0 0">When this is on, every member who has the app is notified of each <b>posted contribution</b>, each <b>posted loan payment</b> and each <b>loan released</b>, no matter whose it is. This keeps the association's transactions open to all members.</p></div>
+      <label class="switch" title="Transparency alerts"><input type="checkbox" id="txOn" ${on ? 'checked' : ''} ${row ? '' : 'disabled'}><span></span></label></div>
+    ${row ? '' : alertBox('warn', 'This setting needs database migration <b>0016_transparency.sql</b>. Run it in the Supabase SQL editor, then reload.')}
+    <ul class="hint" style="margin:0;padding-left:1.1rem;display:grid;gap:.25rem">
+      <li>Members see the <b>member’s name, the amount and the time</b>. They do not see balances, references, notes or contact details.</li>
+      <li>Voided (reversed) transactions are not announced. Withdrawals and social-fund entries are not included.</li>
+      <li>Alerts show in the bell for everyone. To also get a notice on a phone or computer, each person turns on <b>Device alerts</b> from the bell on that device. They arrive while the app is open or installed and running; a closed app is not woken up.</li>
+      <li>Turning this on or off is recorded in the audit trail.</li></ul></div>`;
+  pane.querySelector('#txOn')?.addEventListener('change', async e => {
+    const box = e.target, want = box.checked; box.disabled = true;
+    try { await rpc('rpc_set_transparency', { p_on: want }); invalidate(); toast(want ? 'Transparency alerts are on. Members will see posted transactions.' : 'Transparency alerts are off.', 'success'); }
+    catch (err) { box.checked = !want; toast(err.message, 'error'); }
+    box.disabled = false;
+  });
+}
+
 async function usersTab({ pane, user, ctx }) {
   const [users, members] = await Promise.all([listUsers(), listMembers({ status: 'active' })]);
   const memberName = new Map((await listMembers()).map(m => [m.id, m.name]));
@@ -290,7 +316,7 @@ async function usersTab({ pane, user, ctx }) {
         <td data-label="Username"><code>${esc(u.username)}</code></td><td data-label="Role"><span class="badge info">${esc(ROLES[u.role])}</span></td>
         <td data-label="Status">${badgeForStatus(u.status)}</td>
         <td class="acts nolabel"><div class="row"><button class="btn sm" data-pin="${u.id}">Reset password</button>
-        ${u.id !== user.id ? `<button class="btn sm" data-mfa="${u.id}" title="Remove their authenticator so they can set it up again">Reset 2FA</button>` : ''}
+        ${u.id !== user.id ? `<button class="btn sm" data-mfa="${u.id}" title="Remove their authenticator so they can set it up again">Reset 2-step</button>` : ''}
         ${u.id !== user.id ? `<button class="btn sm ${u.status === 'active' ? 'outline-danger' : ''}" data-st="${u.id}">${u.status === 'active' ? 'Deactivate' : 'Activate'}</button>` : '<span class="hint">You</span>'}</div></td></tr>`).join('')}</tbody></table></div></div>
     <div class="card"><div class="card-head"><h3>What each role can do</h3></div><div class="grid g4">${Object.keys(ROLES).map(r => `<div class="card tint"><b>${esc(ROLES[r])}</b><p class="hint" style="margin-top:.3rem">${ROLE_INFO[r]}</p></div>`).join('')}</div></div>`;
 

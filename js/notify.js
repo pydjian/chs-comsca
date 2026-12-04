@@ -5,6 +5,7 @@
    True background push (phone locked, app closed) needs a server component; see README. */
 
 import { can, mfaStatus } from './auth.js';
+import { rpc } from './supa.js';
 import { today } from './ledger.js';
 import { byIndex, all } from './db.js';
 import { activeCycle, memberStatement } from './domain.js';
@@ -13,7 +14,7 @@ import { buildQueue } from './views/dashboard.js';
 import { money, fmtDate } from './ui.js';
 import { backupAgeDays, STALE_DAYS } from './backup.js';
 
-const SEEN_KEY = 'comsca.notify.seen.v1', ALERT_KEY = 'comsca.notify.alerts.v1', SENT_KEY = 'comsca.notify.sent.v1';
+const SEEN_KEY = 'comsca.notify.seen.v1', ALERT_KEY = 'comsca.notify.alerts.v1', SENT_KEY = 'comsca.notify.sent.v1', TX_KEY = 'comsca.notify.tx.v1';
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k) ?? 'null') ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage blocked: bell still works, just forgets */ } },
@@ -45,7 +46,27 @@ export function memberNotifications({ loans, dividends, polls = [], myVotes = []
   return out;
 }
 
+/* ---------------- Transparency feed ----------------
+   When an administrator turns on "transparency alerts" (Settings), the server returns every posted contribution, loan payment
+   and released loan for all signed-in people through rpc_transparency_feed (empty when the setting is off). */
+const TX_TEXT = { contribution: ['Contribution posted', 'contributed', 'savings'], repayment: ['Loan payment posted', 'paid', 'a loan instalment'], loan: ['Loan released', 'received a loan of', ''] };
+export function transactionNotification(r) {
+  const [title, verb, what] = TX_TEXT[r.kind] || ['Transaction posted', 'had a transaction of', ''];
+  const text = r.kind === 'loan' ? `${r.member_name} ${verb} ${money(r.amount)}.` : `${r.member_name} ${verb} ${money(r.amount)}${what && r.kind === 'repayment' ? ' towards ' + what : ' to ' + what}.`;
+  return { tone: 'info', ic: r.kind === 'loan' ? 'landmark' : 'banknote', title, text, href: null, id: `t:${r.id}`, tx: true, at: r.at };
+}
+export async function loadTransactions() {
+  try { return ((await rpc('rpc_transparency_feed', {})) || []).slice(0, 15).map(transactionNotification); } catch { return []; }
+}
+
 export async function loadNotifications(user) {
+  const base = await loadOwnNotifications(user);
+  if (!user) return base;
+  const tx = await loadTransactions();
+  return tx.length ? [...base, ...tx] : base;
+}
+
+async function loadOwnNotifications(user) {
   if (!user) return [];
   if (user.role === 'member') {
     if (!user.memberId) return [];
@@ -80,13 +101,29 @@ export const disableAlerts = () => store.set(ALERT_KEY, false);
 export async function deviceAlert(items) {
   if (!alertsOn()) return 0;
   const day = today(); const sent = store.get(SENT_KEY, {});
-  const fresh = items.filter(i => (i.tone === 'danger' || i.tone === 'warn') && sent[i.id] !== day).slice(0, 3);
-  if (!fresh.length) return 0;
+  const fresh = items.filter(i => !i.tx && (i.tone === 'danger' || i.tone === 'warn') && sent[i.id] !== day).slice(0, 3);
   const reg = await navigator.serviceWorker?.getRegistration?.().catch(() => null);
+  const txCount = await txAlert(items, reg);
+  if (!fresh.length) return txCount;
   for (const i of fresh) {
     const opts = { body: i.text, icon: 'icons/icon-192.png', badge: 'icons/favicon-32.png', tag: i.id, data: { href: i.href || '#/' } };
     try { reg ? await reg.showNotification(i.title, opts) : new Notification(i.title, opts); sent[i.id] = day; } catch { /* a blocked or failed alert never breaks the app */ }
   }
   store.set(SENT_KEY, Object.fromEntries(Object.entries(sent).filter(([, v]) => v === day)));
   return fresh.length;
+}
+
+/** One alert per new transaction (at most 3, then a single "and N more"). Each transaction is announced once per device.
+    The first time on a device nothing is replayed: the history is marked as seen and only later activity alerts. */
+async function txAlert(items, reg) {
+  const txs = items.filter(i => i.tx), seen = store.get(TX_KEY, null);
+  if (!txs.length) { if (!seen) store.set(TX_KEY, []); return 0; }
+  const remember = () => store.set(TX_KEY, txs.map(i => i.id).concat(seen || []).slice(0, 200));
+  if (!seen) { remember(); return 0; }
+  const known = new Set(seen), fresh = txs.filter(i => !known.has(i.id)); if (!fresh.length) return 0;
+  const show = async (title, body, tag) => { const o = { body, icon: 'icons/icon-192.png', badge: 'icons/favicon-32.png', tag, data: { href: '#/' } };
+    try { reg ? await reg.showNotification(title, o) : new Notification(title, o); } catch { /* never breaks the app */ } };
+  for (const i of fresh.slice(0, 3)) await show(i.title, i.text, i.id);
+  if (fresh.length > 3) await show('More transactions posted', `${fresh.length - 3} more transaction${fresh.length - 3 === 1 ? '' : 's'} were posted. Open the bell to see them.`, 'tx-more');
+  remember(); return Math.min(fresh.length, 4);
 }

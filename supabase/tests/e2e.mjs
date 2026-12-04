@@ -326,6 +326,23 @@ check('dash: second admin sees policy change to approve', /1 policy change waiti
 await go('settings?tab=policy'); await p.click('[data-app]'); await p.waitForTimeout(900);
 check('second admin approves → in force', (await q1(`select count(*)::int n from policy_versions where status='approved'`)).n === 2);
 
+console.log('\nTransparency alerts');
+await go('settings?tab=alerts'); await p.waitForSelector('#txOn');
+check('Transparency alerts tab is off by default', !(await p.isChecked('#txOn')));
+await p.screenshot({ path: OUT + '32-transparency-off.png' });
+await p.click('#txOn'); await p.waitForTimeout(900);
+check('turning it on is saved and audited', (await q1(`select value from org_settings where key='transparency_alerts'`)).value === true && (await q1(`select count(*)::int n from audit_log where action='settings.transparency'`)).n === 1);
+await go('dashboard'); await p.click('#bellBtn'); await p.waitForSelector('.modal');
+const bellTxt = await p.textContent('.modal');
+check('bell lists posted contributions, loan payments and released loans with names', /Contribution posted/.test(bellTxt) && /Loan payment posted/.test(bellTxt) && /Loan released/.test(bellTxt), bellTxt.slice(0, 300));
+await p.screenshot({ path: OUT + '33-transparency-bell.png' });
+await p.click('.modal [data-close]'); await p.waitForTimeout(150);
+await go('settings?tab=alerts'); await p.click('#txOn'); await p.waitForTimeout(900);
+check('turning it off hides the feed', (await q1(`select value from org_settings where key='transparency_alerts'`)).value === false);
+await go('dashboard'); await p.click('#bellBtn'); await p.waitForSelector('.modal');
+check('feed is gone from the bell when off', !/Contribution posted/.test(await p.textContent('.modal')));
+await p.click('.modal [data-close]'); await p.waitForTimeout(150);
+
 console.log('\nAdmin: close cycle & pay share-out');
 await login('admin', PW); await go('settings?tab=cycles'); await p.click('#closeCycle'); await p.waitForSelector('.modal'); await p.waitForTimeout(500); await p.screenshot({ path: OUT + '13-close-wizard.png' });
 await p.check('.modal [name=ack]'); await p.fill('.modal [name=word]', 'CLOSE'); await p.click('.modal .btn.danger'); await p.waitForTimeout(1500);
