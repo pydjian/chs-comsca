@@ -23,6 +23,7 @@ const P = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   right: '<path d="m9 18 6-6-6-6"/>',
   left: '<path d="m15 18-6-6 6-6"/>',
+  panel: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
   warn: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
   wifi: '<path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/>',

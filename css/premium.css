@@ -280,9 +280,9 @@ td.num,th.num{font-feature-settings:'tnum'}
 .shell{transition:grid-template-columns .28s var(--ease)}
 .sidebar{overflow-x:hidden}
 .brand{position:relative}
-.sb-toggle{margin-left:auto;flex:none;width:30px;height:30px;border-radius:9px;border:1px solid #ffffff22;background:#ffffff10;color:#d3e4dc;display:grid;place-items:center;cursor:pointer;transition:background .2s,transform .2s var(--ease)}
-.sb-toggle:hover{background:#ffffff26;color:#fff}
-.sb-toggle:focus-visible{outline:2px solid var(--gold-3);outline-offset:2px}
+.sb-toggle{flex:none;width:36px;height:36px;margin-left:-.4rem;border-radius:9px;border:0;background:transparent;color:var(--muted,#5b6b63);display:grid;place-items:center;cursor:pointer;transition:background .2s,color .2s}
+.sb-toggle:hover{background:#0a3d2f14;color:var(--brand,#0a3d2f)}
+.sb-toggle:focus-visible{outline:2px solid var(--gold,#c9a24b);outline-offset:2px}
 .navlink.install{width:100%;background:transparent;border:1px dashed #c9a24b88;color:var(--gold-3);cursor:pointer;margin:.4rem 0;font:inherit;font-size:.9rem;font-weight:600}
 .navlink.install:hover{background:#c9a24b22;color:#fff}
 .navlink.install[hidden]{display:none}
@@ -290,7 +290,6 @@ td.num,th.num{font-feature-settings:'tnum'}
 .shell.collapsed .sidebar{padding-inline:.6rem}
 .shell.collapsed .brand{flex-direction:column;gap:.6rem;padding:.35rem 0 1rem;align-items:center}
 .shell.collapsed .brand-text,.shell.collapsed .navlink span:not(.nav-badge),.shell.collapsed .me .who,.shell.collapsed #changePw{display:none}
-.shell.collapsed .sb-toggle{margin-left:0}
 .shell.collapsed .nav-label{font-size:0;height:1px;padding:0;margin:.7rem .8rem;background:#ffffff22}
 .shell.collapsed .navlink{justify-content:center;padding:.65rem 0}
 .shell.collapsed .navlink[aria-current=page]{box-shadow:inset 3px 0 0 var(--gold),inset 0 0 0 1px #ffffff12}

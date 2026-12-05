@@ -107,8 +107,7 @@ function buildShell() {
     <a class="skip" href="#view">Skip to content</a>
     <div class="shell">
       <aside class="sidebar" aria-label="Primary">
-        <div class="brand"><img class="mark" src="icons/logo-128.png" alt="" width="40" height="40"><div class="brand-text"><b>CoMSCA</b><span>Cabalinadan High School</span></div>
-          <button type="button" class="sb-toggle" id="sbToggle" aria-controls="nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar ( [ )">${icon('left', 18)}</button></div>
+        <div class="brand"><img class="mark" src="icons/logo-128.png" alt="" width="40" height="40"><div class="brand-text"><b>CoMSCA</b><span>Cabalinadan High School</span></div></div>
         <nav id="nav" aria-label="Main"></nav>
         <button type="button" class="navlink install" id="installBtn" hidden title="Install CoMSCA as an app">${icon('download', 19)}<span>Install app</span></button>
         <div class="me">
@@ -121,6 +120,7 @@ function buildShell() {
       </aside>
       <div class="main-col">
         <header class="topbar">
+          <button type="button" class="sb-toggle" id="sbToggle" aria-controls="nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar ( [ )">${icon('panel', 20)}</button>
           <div class="brand-m"><img class="mark" src="icons/logo-128.png" alt="" width="30" height="30">CoMSCA</div>
           <div class="spacer"></div>
           <button type="button" class="icon-btn bell" id="bellBtn" aria-label="Notifications" title="Notifications">${icon('bell', 20)}<span class="bell-dot" id="bellDot" hidden></span></button>
@@ -218,7 +218,6 @@ function setSidebar(collapsed, { persist = true } = {}) {
   btn.setAttribute('aria-expanded', String(!collapsed));
   const label = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
   btn.setAttribute('aria-label', label); btn.title = `${label} ( [ )`;
-  btn.innerHTML = icon(collapsed ? 'right' : 'left', 18);
   if (persist) { try { localStorage.setItem(SB_KEY, collapsed ? 'collapsed' : 'expanded'); } catch { /* ignore */ } }
 }
 
