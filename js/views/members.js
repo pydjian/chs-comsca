@@ -1,6 +1,7 @@
 /* Member directory (search, filter, paginate) with a profile drawer. */
 
 import { openStatement } from '../statement.js';
+import { openCycleSoa } from '../cyclesoa.js';
 import { openLoanForm } from '../loanform.js';
 import {
   esc, money, icon, kpi, pageHeader, modal, confirmDialog, toast, drawer, badgeForStatus, emptyState,
@@ -150,7 +151,7 @@ export async function renderMembers(mount, ctx) {
             <dt>Portal login</dt><dd>${login ? `${esc(login.username)} · ${login.status === 'active' ? 'active' : 'deactivated'}` : 'None'}</dd></dl>
         </div>`,
       footer: `
-        <button class="btn" data-stmt>${icon('file', 16)}Statement</button>
+        <button class="btn" data-stmt>${icon('file', 16)}Statement</button><button class="btn" data-soa title="End-of-cycle statement of account">${icon('file', 16)}Cycle SOA</button>
         <button class="btn" data-lform>${icon('printer', 16)}Loan form</button>
         ${can('tx.post') && m.status === 'active' ? `<a class="btn primary" href="#/collections?member=${m.id}" data-x>${icon('banknote', 16)}Record contribution</a>` : ''}
         ${can('loan.prepare') && m.status === 'active' ? `<a class="btn" href="#/loans?new=1&member=${m.id}" data-x>${icon('landmark', 16)}New loan</a>` : ''}
@@ -161,6 +162,7 @@ export async function renderMembers(mount, ctx) {
     });
     d.foot.querySelectorAll('[data-x]').forEach(a => a.addEventListener('click', () => d.close()));
     d.foot.querySelector('[data-lform]')?.addEventListener('click', () => { d.close(); openLoanForm({ memberId: m.id }); });
+    d.foot.querySelector('[data-soa]')?.addEventListener('click', async () => { try { d.close(); await openCycleSoa(m.id); } catch (e) { toast(e.message, 'error'); } });
     d.foot.querySelector('[data-stmt]')?.addEventListener('click', () => { d.close(); openStatement(m.id); });
     d.foot.querySelector('[data-edit]')?.addEventListener('click', async () => { if (await editMember(m)) { d.close(); ctx.reload(); } });
     d.foot.querySelector('[data-login]')?.addEventListener('click', async () => { if (await createLogin(m)) { d.close(); ctx.reload(); } });

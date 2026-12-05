@@ -13,6 +13,13 @@ export const sigStore = {
   set(v) { try { localStorage.setItem(SIG_KEY, JSON.stringify(v)); } catch { /* private mode: names just are not remembered */ } },
 };
 
+/** Names for the signature lines: the people holding each council office (Settings → People), else whatever was last typed on this device. */
+export async function signatoryNames() {
+  const names = { chairman: '', recorder: '', treasurer: '', ...sigStore.get() };
+  try { const { all } = await import('./db.js'); for (const u of await all('users')) if (u.office && u.status === 'active' && u.name) names[u.office] = u.name; } catch { /* not staff: typed names only */ }
+  return names;
+}
+
 const ONES = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
 const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
 const below1000 = n => (n < 20 ? ONES[n] : n < 100 ? TENS[Math.floor(n / 10)] + (n % 10 ? '-' + ONES[n % 10] : '') : ONES[Math.floor(n / 100)] + ' hundred' + (n % 100 ? ' ' + below1000(n % 100) : ''));
@@ -86,7 +93,7 @@ export function loanFormHtml(m, names) {
 export async function openLoanForm({ memberId, loan = null, amount = null, term = null, purpose = '', emergency = false }) {
   const [policy, stmt, members] = await Promise.all([getPolicy(), memberStatement(memberId), listMembers().catch(() => [])]);
   const member = stmt.member || members.find(x => x.id === memberId);
-  const state = { amount, emergency: !!emergency, term: term || policy.loanTermMonths, purpose, names: { chairman: '', recorder: '', treasurer: '', ...sigStore.get() } };
+  const state = { amount, emergency: !!emergency, term: term || policy.loanTermMonths, purpose, names: await signatoryNames() };
   const inputs = loan ? '' : `<div class="lf-inputs no-print">${(policy.emergencyLoanMax || 0) > 0 ? `<label class="check emergency-opt"><input type="checkbox" name="emergency" ${emergency ? 'checked' : ''}> <span><b>Emergency loan</b><small class="hint" style="display:block">Once per cycle, up to ${money(policy.emergencyLoanMax)}.</small></span></label>` : ''}<div class="form-grid">
       ${moneyField({ name: 'amount', label: 'Amount applied for', required: false, value: amount })}
       <label>Term (months)<input name="term" type="number" min="1" max="${policy.loanTermMonths}" value="${state.term}"></label></div>

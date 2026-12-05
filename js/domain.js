@@ -139,6 +139,8 @@ export function emergencyInfo(memberLoans, cycle, policy) {
   const used = !!cycle && memberLoans.some(l => l.emergency && l.status !== 'rejected' && l.cycleId === cycle.id);
   return { max, used, available: !!cycle && max > 0 && !used };
 }
+export const OFFICES = { chairman: 'Chairman', recorder: 'Record-keeper', treasurer: 'Treasurer' };
+export async function setOffice(userId, office) { await rpc('rpc_set_office', { p_user: userId, p_office: office || null }); invalidate(); }
 export async function approveLoan(id) { await rpc('rpc_decide_loan', { p_id: id, p_approve: true, p_reason: null }); invalidate(); }
 export async function rejectLoan(id, reason) { await rpc('rpc_decide_loan', { p_id: id, p_approve: false, p_reason: reason }); invalidate(); }
 export async function disburseLoan(id, { method = 'cash' } = {}) { await rpc('rpc_release_loan', { p_id: id, p_method: method }); invalidate(); resetLedgerCache(); }

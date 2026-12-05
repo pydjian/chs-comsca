@@ -7,7 +7,7 @@ import { getPolicy, listCycles, listMembers, listSavings, listLoans, listSocialC
 import { incomeStatement, balances, today } from './ledger.js';
 import { all } from './db.js';
 import { loanOverdue, integrityStatus } from './queries.js';
-import { sigStore } from './loanform.js';
+import { sigStore, signatoryNames } from './loanform.js';
 
 const sum = (rows, f) => rows.reduce((s, r) => s + f(r), 0);
 const inCycle = (d, c) => !!d && d >= c.startDate && d <= c.endDate;
@@ -97,7 +97,7 @@ export async function buildYearEnd(cycleId) {
 }
 
 export async function openYearEnd(cycleId) {
-  const model = await buildYearEnd(cycleId), names = { chairman: '', recorder: '', treasurer: '', ...sigStore.get() };
+  const model = await buildYearEnd(cycleId), names = await signatoryNames();
   const dr = drawer({
     title: 'Annual report', subtitle: esc(model.cycle.name),
     body: `<div class="stack"><details class="lf-names no-print"><summary>Signatory names (optional, printed under the signature line)</summary>

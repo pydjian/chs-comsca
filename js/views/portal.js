@@ -2,6 +2,7 @@
    user's memberId; nothing here reads another member's data. */
 
 import { openStatement } from '../statement.js';
+import { openCycleSoa } from '../cyclesoa.js';
 import { openLoanForm } from '../loanform.js';
 import {
   esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, badgeForStatus, emptyState, fmtDate, alertBox,
@@ -143,7 +144,7 @@ export async function renderPortal(mount, ctx) {
       <div class="card">
         <div class="print-only" style="margin-bottom:1rem"><h2>${esc(policy.orgName)}</h2><p>Member statement · generated ${fmtDate(today())}</p></div>
         <div class="card-head"><div class="avatar" style="background:var(--brand)">${esc(initials(m.name))}</div><div><h2>${esc(m.name)}</h2><span class="hint">${esc(m.memberNo)} · member since ${fmtDate(m.joinedAt)}</span></div>
-          <div class="spacer"></div><div class="row no-print"><button class="btn primary" data-full>${icon('file', 16)}Full statement</button><button class="btn" data-print>${icon('printer', 16)}Print</button><button class="btn" data-csv>${icon('download', 16)}CSV</button></div></div>
+          <div class="spacer"></div><div class="row no-print"><button class="btn primary" data-full>${icon('file', 16)}Full statement</button><button class="btn" data-soa>${icon('file', 16)}Cycle statement</button><button class="btn" data-print>${icon('printer', 16)}Print</button><button class="btn" data-csv>${icon('download', 16)}CSV</button></div></div>
         <div class="grid g4" style="margin-bottom:1rem">
           ${kpi({ label: 'Savings balance', value: money(stmt.balance), size: 'sm' })}
           ${kpi({ label: 'Total contributed', value: money(stmt.totalContributed), size: 'sm' })}
@@ -161,6 +162,7 @@ export async function renderPortal(mount, ctx) {
 
   bindTabs(mount, id => { tab = id; renderPortal(mount, ctx); });
   mount.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.goto; renderPortal(mount, ctx); }));
+  mount.querySelector('[data-soa]')?.addEventListener('click', async () => { try { await openCycleSoa(user.memberId); } catch (e) { toast(e.message, 'error'); } });
   mount.querySelector('[data-full]')?.addEventListener('click', () => openStatement(user.memberId));
   mount.querySelectorAll('[data-print]').forEach(b => b.addEventListener('click', () => printPage()));
   mount.querySelectorAll('[data-csv]').forEach(b => b.addEventListener('click', () => {

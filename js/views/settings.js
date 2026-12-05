@@ -9,7 +9,7 @@ import { session, can, createUser, listUsers, resetPassword, resetUserMfa, setUs
 import { all, invalidate } from '../db.js';
 import { rpc, selectAll } from '../supa.js';
 import {
-  getPolicy, proposePolicy, decidePolicy, listPolicyVersions, listCycles, activeCycle, createCycle, updateCycle, addMonths, closeCycle, listMembers, payDividend, socialShareOut,
+  getPolicy, proposePolicy, decidePolicy, listPolicyVersions, listCycles, activeCycle, createCycle, updateCycle, addMonths, closeCycle, listMembers, payDividend, socialShareOut, setOffice, OFFICES,
 } from '../domain.js';
 import { incomeStatement, balances, verifyAll, today } from '../ledger.js';
 
@@ -347,7 +347,7 @@ async function loadPushStatus(pane) {
 }
 
 async function usersTab({ pane, user, ctx }) {
-  const [users, members] = await Promise.all([listUsers(), listMembers({ status: 'active' })]);
+  const [users, members, pol] = await Promise.all([listUsers(), listMembers({ status: 'active' }), getPolicy()]); const policyThreshold = pol.dualControlThreshold;
   const memberName = new Map((await listMembers()).map(m => [m.id, m.name]));
   const admins = users.filter(u => u.role === 'admin' && u.status === 'active').length;
   const ROLE_INFO = {
@@ -357,13 +357,15 @@ async function usersTab({ pane, user, ctx }) {
 
   pane.innerHTML = `
     <div class="card flush"><div class="card-head"><h3>People with access</h3><div class="spacer"></div><button class="btn primary" id="addUser">${icon('plus', 16)}Add user</button></div>
-      <div class="tbl-wrap" style="max-height:none"><table class="rtable"><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody>
+      <div class="tbl-wrap" style="max-height:none"><table class="rtable"><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Council office</th><th>Status</th><th></th></tr></thead><tbody>
       ${users.map(u => `<tr><td class="lead" data-label="Name"><span class="cell-main">${esc(u.name)}</span>${u.memberId ? ` <span class="cell-sub">· member ${esc(memberName.get(u.memberId) || '')}</span>` : ''}</td>
         <td data-label="Username"><code>${esc(u.username)}</code></td><td data-label="Role"><span class="badge info">${esc(ROLES[u.role])}</span></td>
+        <td data-label="Council office">${['admin', 'treasurer'].includes(u.role) && u.status === 'active' ? `<select data-office="${u.id}" aria-label="Council office for ${esc(u.name)}"><option value="">None</option>${Object.entries(OFFICES).map(([k, v]) => `<option value="${k}" ${u.office === k ? 'selected' : ''}>${v}</option>`).join('')}</select>` : '<span class="hint">—</span>'}</td>
         <td data-label="Status">${badgeForStatus(u.status)}</td>
         <td class="acts nolabel"><div class="row"><button class="btn sm" data-pin="${u.id}">Reset password</button>
         ${u.id !== user.id ? `<button class="btn sm" data-mfa="${u.id}" title="Remove their authenticator so they can set it up again">Reset 2-step</button>` : ''}
         ${u.id !== user.id ? `<button class="btn sm ${u.status === 'active' ? 'outline-danger' : ''}" data-st="${u.id}">${u.status === 'active' ? 'Deactivate' : 'Activate'}</button>` : '<span class="hint">You</span>'}</div></td></tr>`).join('')}</tbody></table></div></div>
+    <div class="card"><div class="card-head"><h3>Council offices</h3></div><p class="hint">Assign the Chairman, Record-keeper and Treasurer to their accounts. A loan of ${money(policyThreshold)} or more then needs the signatures of two different officers. One person holds each office. Until at least two offices are filled, the usual rule applies: someone other than the preparer approves.</p></div>
     <div class="card"><div class="card-head"><h3>What each role can do</h3></div><div class="grid g4">${Object.keys(ROLES).map(r => `<div class="card tint"><b>${esc(ROLES[r])}</b><p class="hint" style="margin-top:.3rem">${ROLE_INFO[r]}</p></div>`).join('')}</div></div>`;
 
   pane.querySelector('#addUser').addEventListener('click', async () => {
@@ -382,6 +384,9 @@ async function usersTab({ pane, user, ctx }) {
     });
     if (ok) { toast('User created.', 'success'); ctx.reload(); }
   });
+  pane.querySelectorAll('[data-office]').forEach(sel => sel.addEventListener('change', async () => {
+    try { await setOffice(sel.dataset.office, sel.value || null); toast('Council office saved.', 'success'); ctx.reload(); } catch (e) { toast(e.message, 'error'); ctx.reload(); }
+  }));
   pane.querySelectorAll('[data-pin]').forEach(b => b.addEventListener('click', async () => {
     const u = users.find(x => x.id === b.dataset.pin);
     const ok = await modal({ title: `Reset password for ${u.name}`, size: 'sm', body: `<label>New temporary password<input name="pin" required minlength="10" autocomplete="off"><span class="hint">At least 10 characters.</span></label>`,

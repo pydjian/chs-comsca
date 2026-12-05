@@ -517,6 +517,32 @@ await test('an officer can remind one member now (once a day); members cannot se
   await rpc(A1, 'rpc_set_push_key', '');
 });
 
+console.log('\nOfficer signatures on large loans');
+await test('offices can be assigned by an administrator only, and only to administrators or treasurers', async () => {
+  await rejects(rpc(T, 'rpc_set_office', T, 'treasurer'), /denied/);
+  await rejects(rpc(A1, 'rpc_set_office', AU, 'chairman'), /administrator or treasurer/);
+  await rpc(A1, 'rpc_set_office', A1, 'chairman'); await rpc(A1, 'rpc_set_office', A2, 'recorder'); await rpc(A1, 'rpc_set_office', T, 'treasurer');
+  await rpc(A1, 'rpc_set_office', A2, 'chairman');   // moves the office
+  eq((await su(`select office from profiles where id=$1`, [A1]))[0].office, null);
+  await rpc(A1, 'rpc_set_office', A1, 'recorder');
+});
+await test('a large loan needs two different officers to sign; the preparer cannot', async () => {
+  const l = await rpc(T, 'rpc_request_loan', M2, 600000, 12, null, key());
+  await rejects(rpc(T, 'rpc_decide_loan', l, true, null), /Dual control/);
+  await rpc(A1, 'rpc_decide_loan', l, true, null);
+  eq((await su(`select status from loans where id=$1`, [l]))[0].status, 'pending', 'one signature is not enough:');
+  await rejects(rpc(A1, 'rpc_decide_loan', l, true, null), /already signed/);
+  eq((await su(`select count(*)::int n from loan_signoffs where loan_id=$1`, [l]))[0].n, 1);
+  await rpc(A2, 'rpc_decide_loan', l, true, null);
+  eq((await su(`select status from loans where id=$1`, [l]))[0].status, 'approved');
+  eq((await su(`select string_agg(office, ',' order by office) o from loan_signoffs where loan_id=$1`, [l]))[0].o, 'chairman,recorder');
+  eq((await su(`select count(*)::int n from audit_log where action = 'loan.sign'`))[0].n, 2);
+});
+await test('a member can read the signatures on their own loan only', async () => {
+  eq((await sel(MU2, `select * from loan_signoffs`)).length, 2);
+  eq((await sel(MU, `select * from loan_signoffs`)).length, 0);
+});
+
 console.log('\nLoan extension');
 let CH;
 await test('a member can preview and ask to extend their own loan; the preview matches what is applied', async () => {

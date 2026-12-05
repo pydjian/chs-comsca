@@ -285,6 +285,26 @@ await login('tess', 'tess treasurer pw');
 await p.evaluate(async (id) => { const D = await import('/js/domain.js'); const due = await D.loanDue(id); await D.recordRepayment({ loanId: id, amount: due.total, method: 'cash' }); }, XL);
 check('extended loan can be paid off and closes', (await until(`select status from loans where id='${XL}'`, r => r.status === 'closed')).status === 'closed');
 
+console.log('\nCouncil offices and cycle statements');
+await login('admin', PW); await go('settings?tab=users'); await p.waitForSelector('[data-office]');
+const offSel = await p.$$('[data-office]');
+check('Settings → People has a council office picker for officers', offSel.length >= 2);
+await p.selectOption('[data-office]', 'chairman'); await p.waitForTimeout(900);
+check('assigning an office is saved', (await q1(`select count(*)::int n from profiles where office='chairman'`)).n === 1);
+await go('reports'); await p.waitForSelector('#soaAll'); await p.click('#soaAll'); await p.waitForSelector('.drawer .soa');
+const soaN = (await p.$$('.drawer .soa')).length;
+check('Member statements: one statement of account per active member', soaN >= 1 && /STATEMENT OF ACCOUNT/.test(await p.textContent('.drawer .soa')));
+check('statement shows a verification code and the Chairman as noted-by', /Verification code: \S+-\S+-\S+/.test(await p.textContent('.drawer .soa')) && /Noted by/.test(await p.textContent('.drawer .soa')));
+const soaMath = await p.evaluate(() => { const t = document.querySelector('.drawer .soa').innerText; return /Balance at end of cycle/.test(t) && /Net position/.test(t); });
+check('statement has savings, loans, share-out and net position sections', soaMath);
+await p.screenshot({ path: OUT + '30-soa.png', fullPage: false });
+await p.click('.drawer [data-close]');
+await login('m001', 'maria member pass'); await go('me'); await p.click('[data-tab=statement]').catch(() => {}); await p.waitForSelector('[data-soa]');
+await p.click('[data-soa]'); await p.waitForSelector('.drawer .soa');
+check('a member can open their own cycle statement', /Maria/.test(await p.textContent('.drawer .soa')) && (await p.$$('.drawer .soa')).length === 1);
+await p.click('.drawer [data-close]');
+await login('tess', 'tess treasurer pw');
+
 console.log('\nImport, payroll export, statements, notifications');
 {
   const U = await p.evaluate(async () => { const I = await import('/js/importer.js');

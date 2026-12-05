@@ -11,7 +11,7 @@ import { can } from '../auth.js';
 import { openLoanForm } from '../loanform.js';
 import { openExtendRequest, openChangeReview } from '../loanchange.js';
 import { get, byIndex, all, uid } from '../db.js';
-import { reverseRepayment } from '../domain.js';
+import { reverseRepayment, OFFICES } from '../domain.js';
 import {
   getPolicy, activeCycle, listMembers, listLoans, createLoan, emergencyInfo, approveLoan, rejectLoan, disburseLoan,
   recordRepayment, sendReminder, loanOutstanding, buildSchedule, loanDue, payoffQuote, payoffLoan,
@@ -246,6 +246,10 @@ export async function renderLoans(mount, ctx) {
     const projected = !loan.schedule.length;
     const sched = projected ? buildSchedule(loan.principal, loan.termMonths, loan.ratePct, today(), policy.loanGraceDays, loan.interestMethod) : loan.schedule;
     const dual = loan.principal >= policy.dualControlThreshold && loan.createdBy === user.id;
+    const [signs, staff] = await Promise.all([all('loanSignoffs').catch(() => []), all('users').catch(() => [])]);
+    const signed = signs.filter(x => x.loanId === id), who = new Map(staff.map(u => [u.id, u]));
+    const need2 = loan.principal >= policy.dualControlThreshold && staff.filter(u => u.office && u.status === 'active' && ['admin', 'treasurer'].includes(u.role)).length >= 2;
+    const myOffice = who.get(user.id)?.office || null, mySigned = signed.some(x => x.profileId === user.id);
     const chg = (await all('loanChanges').catch(() => [])).find(c => c.loanId === id && c.status === 'pending');
     const paidCount = loan.schedule.filter(r => r.paidPrincipal >= r.principal && r.paidInterest >= r.interest).length;
 
@@ -269,6 +273,7 @@ export async function renderLoans(mount, ctx) {
         <div class="card"><div class="life" role="list" aria-label="Loan progress">${stages.map((s, i) => `
           <div class="s ${cls(i)}" role="listitem"><span class="b">${cls(i) === 'done' ? icon('check', 14) : cls(i) === 'bad' ? icon('x', 14) : i + 1}</span><span>${s.k}</span><small>${esc(s.sub || '')}</small></div>`).join('')}</div></div>
         ${od.count ? alertBox('danger', `<b>${od.count} instalment${od.count > 1 ? 's' : ''} overdue</b> — ${money(od.amount)} past due, up to ${od.days} days late. Penalties accrue monthly.`) : ''}
+        ${need2 && (loan.status === 'pending' || signed.length) ? alertBox(signed.length >= 2 ? 'success' : 'info', `<b>Two officer signatures${loan.status === 'pending' ? ' needed' : ''}.</b> ${Object.keys(OFFICES).map(k => { const x = signed.find(z => z.office === k); return `${OFFICES[k]}: ${x ? `✓ ${esc(who.get(x.profileId)?.name || '')}` : '—'}`; }).join(' · ')}${loan.status === 'pending' && !myOffice && canApprove ? '<br>You have no office assigned, so you cannot sign. An administrator can assign offices in Settings → People.' : ''}`) : ''}
         ${loan.status === 'pending' && dual ? alertBox('warn', '<b>Second officer required.</b> You prepared this loan, so another administrator must approve it (dual control).') : ''}
         ${chg ? alertBox('warn', `<b>Extension requested</b>${chg.byMember ? ' by the member' : ''}: ${chg.newTerm} months. “${esc(chg.reason)}” <button class="btn sm" data-review>Review</button>`) : ''}
         ${loan.status === 'rejected' ? alertBox('danger', `<b>Rejected</b>${loan.rejectionReason ? ': ' + esc(loan.rejectionReason) : ''}`) : ''}
@@ -290,7 +295,7 @@ export async function renderLoans(mount, ctx) {
           ${reps.map(r => `<tr><td>${fmtDate(r.date)}</td><td class="num">${money(r.amount)}</td><td class="num">${money(r.principalPaid)}</td><td class="num">${money(r.interestPaid)}</td><td class="num">${r.penaltyPaid ? money(r.penaltyPaid) : '—'}</td><td>${canRelease && r.id === latestRep?.id ? `<button class="btn sm" data-revpay="${r.id}">Reverse</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`,
       footer: `
         ${['pending', 'approved'].includes(loan.status) ? `<button class="btn" data-lform>${icon('file', 16)}Application form</button>` : ''}
-        ${loan.status === 'pending' && canApprove ? `<button class="btn danger" data-reject>Reject</button><button class="btn primary" data-approve ${dual ? 'disabled title="A different officer must approve this loan"' : ''}>Approve loan</button>` : ''}
+        ${loan.status === 'pending' && canApprove ? `<button class="btn danger" data-reject>Reject</button><button class="btn primary" data-approve ${dual ? 'disabled title="A different officer must approve this loan"' : need2 && (!myOffice || mySigned) ? `disabled title="${mySigned ? 'You have already signed. Another officer must sign.' : 'You need an assigned office to sign.'}"` : ''}>${need2 ? (mySigned ? 'Signed' : `Sign as ${OFFICES[myOffice] || 'officer'}`) : 'Approve loan'}</button>` : ''}
         ${loan.status === 'approved' && canRelease ? `<button class="btn gold" data-release>${icon('banknote', 16)}Release funds</button>` : ''}
         ${loan.status === 'active' && canRelease && !chg ? `<button class="btn" data-extend>Extend loan</button>` : ''}
         ${loan.status === 'active' && canRelease ? `<button class="btn primary" data-repay>${icon('plus', 16)}Record payment</button>` : ''}
@@ -311,9 +316,14 @@ export async function renderLoans(mount, ctx) {
       if (done) { toast('Payment reversed.', 'success'); d.close(); await reload(); openLoan(id); }
     });
     d.foot.querySelector('[data-approve]')?.addEventListener('click', async () => {
-      const ok = await confirmDialog(`Approve ${money(loan.principal)} for ${m.name}?`, { confirmLabel: 'Approve', detail: 'After approval, a treasurer or administrator can release the funds. You can’t undo an approval.' });
+      const ok = await confirmDialog(need2 ? `Sign ${money(loan.principal)} for ${m.name} as ${OFFICES[myOffice]}?` : `Approve ${money(loan.principal)} for ${m.name}?`, { confirmLabel: need2 ? 'Sign' : 'Approve', detail: need2 ? 'The loan is approved when a second officer signs. You can’t undo a signature.' : 'After approval, a treasurer or administrator can release the funds. You can’t undo an approval.' });
       if (!ok) return;
-      try { await approveLoan(id); toast('Loan approved. It is now ready to release.', 'success'); d.close(); L.stage = 'approved'; await reload(); }
+      try {
+        await approveLoan(id);
+        const now = (await all('loans')).find(x => x.id === id);
+        if (now?.status === 'pending') { toast('Signed. One more officer must sign before this loan is approved.', 'success'); d.close(); await reload(); openLoan(id); }
+        else { toast('Loan approved. It is now ready to release.', 'success'); d.close(); L.stage = 'approved'; await reload(); }
+      }
       catch (e) { toast(e.message, 'error'); }
     });
     d.foot.querySelector('[data-reject]')?.addEventListener('click', async () => { if (await rejectFlow(loan, m)) { d.close(); await reload(); } });

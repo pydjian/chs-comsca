@@ -10,6 +10,7 @@ import { all } from '../db.js';
 import { loanOverdue, loanTotals } from '../queries.js';
 import { portfolioRisk, collectionByMonth } from '../analytics.js';
 import { openYearEnd } from '../yearend.js';
+import { openCycleSoaAll } from '../cyclesoa.js';
 
 const R = { tab: 'summary', cycleId: undefined, page: 1, q: '' };
 
@@ -24,6 +25,7 @@ export async function renderReports(mount, ctx) {
       title: 'Reports', subtitle: esc(periodLabel),
       actions: `<label class="check" style="display:none"></label><select id="period" aria-label="Report period" style="width:auto;min-width:200px">
         <option value="">All cycles</option>${cycles.map(c => `<option value="${c.id}" ${c.id === R.cycleId ? 'selected' : ''}>${esc(c.name)}${c.status === 'active' ? ' (active)' : ''}</option>`).join('')}</select>
+        <button class="btn" id="soaAll" title="Every member's end-of-cycle statement of account, one per page">${icon('file', 16)}Member statements</button>
         <button class="btn" id="yearEnd" title="Printable report for the general assembly">${icon('file', 16)}Year-end report</button>
         <button class="btn" id="print">${icon('printer', 16)}Print</button>`,
     })}
@@ -37,6 +39,7 @@ export async function renderReports(mount, ctx) {
   bindTabs(mount, id => { R.tab = id; R.page = 1; R.q = ''; renderReports(mount, ctx); });
   mount.querySelector('#period').addEventListener('change', e => { R.cycleId = e.target.value; R.page = 1; renderReports(mount, ctx); });
   mount.querySelector('#print').addEventListener('click', () => printPage());
+  mount.querySelector('#soaAll').addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; try { await openCycleSoaAll(R.cycleId || ''); } catch (err) { toast(err.message, 'error'); } b.disabled = false; });
   mount.querySelector('#yearEnd').addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; try { await openYearEnd(R.cycleId || ''); } catch (err) { toast(err.message, 'error'); } b.disabled = false; });
 
   const pane = mount.querySelector('#pane');

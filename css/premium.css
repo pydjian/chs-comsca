@@ -479,12 +479,14 @@ table.yr td,table.yr th{padding:.22rem .35rem;border-bottom:1px solid #ddd;text-
 table.yr .num,table.yr th.num{text-align:right;white-space:nowrap}
 table.yr.small{font-size:.76rem}table.yr thead th{border-bottom:1.5px solid #111;font-size:.72rem;text-transform:uppercase;letter-spacing:.04em}
 table.yr tr.yr-total td{font-weight:700;border-top:1.5px solid #111;border-bottom:1.5px solid #111}
+.soa small{color:#444}.soa .lf-meta code{font-weight:700}
 .yr-sub{margin:.7rem 0 .2rem;font-size:.78rem;font-weight:700}
 .yr-note{font-size:.8rem;margin:.2rem 0 .5rem}.yr-note.ok{color:#14673f}.yr-note.bad{color:#a40000;font-weight:700}
 @media (max-width:560px){.yr-kpis{grid-template-columns:1fr 1fr}table.yr{font-size:.78rem}}
 @media print{
   .year-end{font-size:10pt}.year-end section{break-inside:avoid-page}.year-end table.members tr{break-inside:avoid}
   .year-end .lf-sigs{break-inside:avoid;margin-top:2.2rem}
+  .soa{font-size:10pt}.soa section{break-inside:avoid-page}.soa .lf-sigs{break-inside:avoid;margin-top:2rem}.soa-page{break-after:page}.soa-page:last-child{break-after:auto}
 }
 
 /* ---------- Emergency loan option ---------- */
