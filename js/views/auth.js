@@ -4,7 +4,7 @@ import { esc, toast, icon, moneyField, parsePesos, centsToInput, alertBox, codeF
 import { completeMfaLogin, login, bootstrapAdmin } from '../auth.js';
 import { toStoredPolicy, DEFAULT_POLICY } from '../domain.js';
 import { today } from '../ledger.js';
-import { isConfigured } from '../supa.js';
+import { isConfigured, rememberDevice, setRememberDevice } from '../supa.js';
 
 const pwdField = (name, label, extra = '') => `
   <label>${label}
@@ -170,6 +170,7 @@ export function renderLogin(root, onSuccess) {
       <div class="auth-brand"><img class="seal" src="icons/logo-128.png" alt="" width="72" height="72"><h1>CoMSCA</h1><small>Cabalinadan High School</small></div>
       <label>Username<input name="username" autocomplete="username" required autocapitalize="none" spellcheck="false" autofocus></label>
       ${pwdField('pin', 'Password')}
+      <label class="check" style="margin-top:.2rem"><input type="checkbox" name="remember" ${rememberDevice() ? 'checked' : ''}> <span>Keep me signed in on this device<small class="hint" style="display:block">The two-step code is then only asked when you sign in here. Untick this on a shared computer.</small></span></label>
       <p class="err" id="loginErr" role="alert"></p>
       <button class="btn primary lg block" type="submit">Sign in</button>
       <p class="hint" style="text-align:center">Forgot your password? Ask the treasurer or an administrator to reset it.<br>Repeated wrong attempts are slowed down automatically.</p>
@@ -193,6 +194,7 @@ export function renderLogin(root, onSuccess) {
     const submit = form.querySelector('button[type=submit]');
     submit.disabled = true; submit.innerHTML = '<span class="spinner"></span>Signing in…';
     try {
+      setRememberDevice(!!data.get('remember'));
       let user = await login(data.get('username'), data.get('pin'));
       if (user.mfaRequired) user = await askCode(form, user.factorId);
       toast(`Welcome, ${user.name}.`, 'success');

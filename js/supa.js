@@ -4,12 +4,23 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY, USERNAME_DOMAIN } from './config.js';
 export const isConfigured = () => Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 export const emailFor = username => `${String(username).trim().toLowerCase()}@${USERNAME_DOMAIN}`;
 
+/* Where the sign-in lives. "Keep me signed in on this device" (the default) keeps it in this browser, so the authenticator code is only
+   asked on the first sign-in here and again after signing out. Unticked, it lasts only until the tab or app is closed. */
+const REMEMBER_KEY = 'comsca.remember';
+export const rememberDevice = () => { try { return localStorage.getItem(REMEMBER_KEY) !== 'no'; } catch { return false; } };
+export const setRememberDevice = on => { try { localStorage.setItem(REMEMBER_KEY, on ? 'yes' : 'no'); } catch { /* storage blocked: session only */ } };
+const authStore = {
+  getItem: k => { try { return localStorage.getItem(k) ?? sessionStorage.getItem(k); } catch { return sessionStorage.getItem(k); } },
+  setItem: (k, v) => { try { const keep = rememberDevice(); (keep ? localStorage : sessionStorage).setItem(k, v); (keep ? sessionStorage : localStorage).removeItem(k); } catch { sessionStorage.setItem(k, v); } },
+  removeItem: k => { try { localStorage.removeItem(k); } catch { /* ignore */ } sessionStorage.removeItem(k); },
+};
+
 let client = null;
 export async function sb() {
   if (client) return client;
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm');
   client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { persistSession: true, autoRefreshToken: true, storageKey: 'comsca.auth', storage: window.sessionStorage },
+    auth: { persistSession: true, autoRefreshToken: true, storageKey: 'comsca.auth', storage: authStore },
   });
   return client;
 }
