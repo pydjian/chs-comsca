@@ -8,7 +8,7 @@ import { restoreSession, session, logout, can, touchSession, ROLES } from './aut
 import { isSetupComplete, activeCycle } from './domain.js';
 import { invalidate } from './db.js';
 import { resetLedgerCache } from './ledger.js';
-import { isConfigured } from './supa.js';
+import { isConfigured, rememberDevice } from './supa.js';
 import { pipelineCounts } from './queries.js';
 import { renderSetup, renderLogin } from './views/auth.js';
 import { renderDashboard } from './views/dashboard.js';
@@ -43,7 +43,7 @@ const ROUTES = [
 ];
 
 const app = document.getElementById('app');
-let idleTimer = null, warnTimer = null, warnToast = null, lastActive = Date.now();
+let idleTimer = null, warnTimer = null, warnToast = null, lastActive = Date.now(), idleArmed = false;
 let renderToken = 0;
 
 const allowedRoutes = () => { const u = session(); return u ? ROUTES.filter(r => r.allow(u)) : []; };
@@ -52,7 +52,9 @@ const homeFor = u => (u.role === 'member' ? '#/me' : '#/dashboard');
 /* ---------------- Idle auto-lock ---------------- */
 
 /* Timers stop while a phone sleeps or a tab is frozen, so also compare the wall clock whenever the app wakes or on a slow tick. */
-function idleExpired() { return Boolean(session()) && Date.now() - lastActive >= IDLE_LIMIT_MS; }
+/* The idle lock is only for devices where "Keep me signed in" is off (shared computers). On a remembered device the sign-in stays until Sign out.
+   It also stays disarmed until the app has finished loading after a sign-in, so time spent on the sign-in screen can't count against the new session. */
+function idleExpired() { return idleArmed && Boolean(session()) && !rememberDevice() && Date.now() - lastActive >= IDLE_LIMIT_MS; }
 function checkIdle() {
   if (!idleExpired()) return;
   clearTimeout(idleTimer); clearTimeout(warnTimer); warnToast?.remove(); warnToast = null;
@@ -66,7 +68,8 @@ function resetIdleTimer() {
   lastActive = Date.now();
   clearTimeout(idleTimer); clearTimeout(warnTimer);
   warnToast?.remove(); warnToast = null;
-  if (!session()) return;
+  idleArmed = Boolean(session());
+  if (!session() || rememberDevice()) return;
   warnTimer = setTimeout(() => {
     warnToast = toast('You will be signed out in 1 minute due to inactivity.', 'warn', { action: { label: 'Stay signed in', onClick: resetIdleTimer } });
   }, IDLE_LIMIT_MS - IDLE_WARN_MS);
@@ -336,7 +339,7 @@ window.addEventListener('hashchange', route);
 /* ---------------- Bootstrap ---------------- */
 
 async function boot() {
-  clearTimeout(idleTimer); clearTimeout(warnTimer);
+  clearTimeout(idleTimer); clearTimeout(warnTimer); idleArmed = false; lastActive = Date.now();
   document.getElementById('modal-root').innerHTML = '';
   document.body.style.overflow = '';
 
