@@ -543,6 +543,36 @@ await test('a member can read the signatures on their own loan only', async () =
   eq((await sel(MU, `select * from loan_signoffs`)).length, 0);
 });
 
+console.log('\nRemoving and merging members');
+await test('a member with no records can be removed by an administrator after typing their name', async () => {
+  const X = await rpc(T, 'rpc_create_member', 'M-090', 'Mistake Entry', null, null, null);
+  await rejects(rpc(T, 'rpc_delete_member', X, 'Mistake Entry'), /denied/);
+  await rejects(rpc(A1, 'rpc_delete_member', X, 'wrong'), /full name/);
+  await rpc(A1, 'rpc_delete_member', X, 'mistake entry');
+  eq((await su(`select count(*)::int n from members where id=$1`, [X]))[0].n, 0);
+  eq((await su(`select count(*)::int n from audit_log where action='member.delete'`))[0].n, 1);
+  await rejects(su(`delete from members where id=$1`, [M1]), /not allowed/);
+});
+await test('a member with records cannot be removed', async () => {
+  await rejects(rpc(A1, 'rpc_delete_member', M1, 'Ana Reyes'), /on record/);
+});
+await test('merging moves savings onto the member you keep and removes the duplicate', async () => {
+  const K = await rpc(T, 'rpc_create_member', 'M-091', 'Keep Me', null, null, null), D = await rpc(T, 'rpc_create_member', 'M-092', 'Keep Me Duplicate', null, null, null);
+  await rpc(T, 'rpc_record_contribution', K, 100000, 'cash', null, null, TD, null, key());
+  await rpc(T, 'rpc_record_contribution', D, 50000, 'cash', null, null, TD, null, key());
+  await rejects(rpc(T, 'rpc_merge_member', D, K, 'M-092'), /denied/);
+  await rejects(rpc(A1, 'rpc_merge_member', D, K, 'nope'), /member number/);
+  await rejects(rpc(A1, 'rpc_merge_member', D, D, 'M-092'), /different/);
+  const moved = await rpc(A1, 'rpc_merge_member', D, K, 'M-092');
+  eq(moved.savings_transactions, 1);
+  eq(Number((await su(`select member_savings($1) s`, [K]))[0].s), 150000, 'combined savings:');
+  eq((await su(`select count(*)::int n from members where id=$1`, [D]))[0].n, 0);
+  eq((await su(`select count(*)::int n from audit_log where action='member.merge'`))[0].n, 1);
+});
+await test('a duplicate with permanent records cannot be merged', async () => {
+  await rejects(rpc(A1, 'rpc_merge_member', M2, M1, 'M-002'), /Deactivate|permanent|not rejected/);
+});
+
 console.log('\nLoan extension');
 let CH;
 await test('a member can preview and ask to extend their own loan; the preview matches what is applied', async () => {

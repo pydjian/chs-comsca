@@ -3,6 +3,7 @@
 import { openStatement } from '../statement.js';
 import { openCycleSoa } from '../cyclesoa.js';
 import { openLoanForm } from '../loanform.js';
+import { openMemberCleanup } from '../membercleanup.js';
 import {
   esc, money, icon, kpi, pageHeader, modal, confirmDialog, toast, drawer, badgeForStatus, emptyState,
   paginate, pageSize, pagerHtml, bindPager, debounce, fmtDate, initials, alertBox, toCSV, download, pesosPlain,
@@ -158,6 +159,7 @@ export async function renderMembers(mount, ctx) {
         ${canManage ? `<button class="btn" data-edit>${icon('edit', 16)}Edit</button>` : ''}
         ${canManage && !login ? `<button class="btn" data-login>${icon('key', 16)}Create login</button>` : ''}
         ${can('user.manage') && login ? `<button class="btn" data-reset>${icon('key', 16)}Reset password</button>` : ''}
+        ${can('policy.manage') ? `<button class="btn outline-danger" data-fix title="Remove an entry made by mistake, or merge a duplicate">Fix entry…</button>` : ''}
         ${canManage ? `<button class="btn ${m.status === 'active' ? 'outline-danger' : ''}" data-toggle>${m.status === 'active' ? 'Deactivate' : 'Reactivate'}</button>` : ''}`,
     });
     d.foot.querySelectorAll('[data-x]').forEach(a => a.addEventListener('click', () => d.close()));
@@ -166,6 +168,7 @@ export async function renderMembers(mount, ctx) {
     d.foot.querySelector('[data-stmt]')?.addEventListener('click', () => { d.close(); openStatement(m.id); });
     d.foot.querySelector('[data-edit]')?.addEventListener('click', async () => { if (await editMember(m)) { d.close(); ctx.reload(); } });
     d.foot.querySelector('[data-login]')?.addEventListener('click', async () => { if (await createLogin(m)) { d.close(); ctx.reload(); } });
+    d.foot.querySelector('[data-fix]')?.addEventListener('click', async () => { if (await openMemberCleanup(m)) { d.close(); ctx.reload(); } });
     d.foot.querySelector('[data-reset]')?.addEventListener('click', () => resetPin(login));
     d.foot.querySelector('[data-toggle]')?.addEventListener('click', async () => {
       const next = m.status === 'active' ? 'inactive' : 'active';
