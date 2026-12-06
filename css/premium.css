@@ -523,3 +523,23 @@ table.yr tr.yr-total td{font-weight:700;border-top:1.5px solid #111;border-botto
   #sheetRows td.lead .cell-sub{margin:0}
   #sheetRows .affix{width:100%!important}
 }
+
+/* Member profile drawer on phones: no sideways overflow, compact tidy footer */
+.drawer-body{grid-template-columns:minmax(0,1fr)}
+.drawer-body>*{min-width:0}
+@media (max-width:640px){
+  .drawer-head{padding:.9rem 1rem;gap:.6rem}
+  .drawer-head h2,.drawer-head h3{font-size:1.15rem;line-height:1.25;overflow-wrap:anywhere}
+  .drawer-body{padding:.9rem 1rem;gap:.8rem}
+  .drawer .g3{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+  .drawer .g3>:last-child:nth-child(odd){grid-column:1/-1}
+  .drawer .kpi .value{font-size:1.1rem;overflow-wrap:anywhere}
+  .drawer .tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .drawer .recent-tx td{padding:.55rem .35rem;white-space:nowrap}
+  .drawer .recent-tx td:last-child{display:none}
+  .drawer .kv{grid-template-columns:minmax(0,auto) minmax(0,1fr)}
+  .drawer .kv dd{overflow-wrap:anywhere}
+  .drawer-foot{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;padding:.7rem 1rem calc(.7rem + env(safe-area-inset-bottom));max-height:42vh;overflow-y:auto}
+  .drawer-foot .btn{width:100%;justify-content:center;padding:.6rem .4rem;font-size:.9rem;white-space:normal;text-align:center;min-height:44px}
+  .drawer-foot .btn.primary{grid-column:1/-1}
+}

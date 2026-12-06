@@ -143,7 +143,7 @@ export async function renderMembers(mount, ctx) {
         </div>
         <div class="card">
           <div class="card-head"><h3>Recent savings activity</h3></div>
-          ${recent.length ? `<div class="tbl-wrap"><table><tbody>${recent.map(t => `<tr><td>${fmtDate(t.date)}</td><td>${badgeForStatus(t.type)}</td>
+          ${recent.length ? `<div class="tbl-wrap recent-tx"><table><tbody>${recent.map(t => `<tr><td>${fmtDate(t.date)}</td><td>${badgeForStatus(t.type)}</td>
             <td class="num ${t.type === 'withdrawal' ? 'neg' : ''}">${t.type === 'withdrawal' ? '−' : ''}${money(t.amount)}</td><td class="num hint">${money(t.balance)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="hint">No savings activity yet.</p>'}
         </div>
         <div class="card">
