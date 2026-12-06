@@ -573,6 +573,28 @@ await test('a duplicate with permanent records cannot be merged', async () => {
   await rejects(rpc(A1, 'rpc_merge_member', M2, M1, 'M-002'), /Deactivate|permanent|not rejected/);
 });
 
+console.log('\nRemoving members who have a login');
+await test('a member with an unused login is removed together with the login', async () => {
+  const U = await uid(), X = await rpc(T, 'rpc_create_member', 'M-095', 'Login Mistake', null, null, null); await createUser(U, 'loginmistake', 'member', X);
+  await rpc(A1, 'rpc_delete_member', X, 'Login Mistake');
+  eq((await su(`select count(*)::int n from profiles where id=$1`, [U]))[0].n, 0);
+  eq((await su(`select count(*)::int n from auth.users where id=$1`, [U]))[0].n, 0);
+  eq((await su(`select count(*)::int n from members where id=$1`, [X]))[0].n, 0);
+});
+await test('a login that has been used blocks removal; deactivation is still possible', async () => {
+  const U = await uid(), X = await rpc(T, 'rpc_create_member', 'M-096', 'Used Login', null, null, null); await createUser(U, 'usedlogin', 'member', X);
+  await su(`select audit_event((select p from profiles p where id=$1), 'test.activity', '{}'::jsonb)`, [U]);
+  await rejects(rpc(A1, 'rpc_delete_member', X, 'Used Login'), /login has been used/);
+  await rpc(T, 'rpc_set_member_status', X, 'inactive');
+});
+await test('a duplicate with an unused login can be merged away', async () => {
+  const U = await uid(), K = await rpc(T, 'rpc_create_member', 'M-097', 'Merge Keep', null, null, null), D = await rpc(T, 'rpc_create_member', 'M-098', 'Merge Dup', null, null, null); await createUser(U, 'mergedup', 'member', D);
+  await rpc(T, 'rpc_record_contribution', D, 25000, 'cash', null, null, TD, null, key());
+  await rpc(A1, 'rpc_merge_member', D, K, 'M-098');
+  eq(Number((await su(`select member_savings($1) s`, [K]))[0].s), 25000);
+  eq((await su(`select count(*)::int n from profiles where id=$1`, [U]))[0].n, 0);
+});
+
 console.log('\nLoan extension');
 let CH;
 await test('a member can preview and ask to extend their own loan; the preview matches what is applied', async () => {
@@ -636,6 +658,17 @@ await test('removing the factor (admin reset) restores password sign-in', async 
   await su(`delete from auth.mfa_factors where user_id = $1`, [AU]); await aal('aal1'); eq(await rpc(AU, 'app_role'), 'auditor');
 });
 await aal('');
+
+console.log('\nGroup-chat updates');
+await test('officers can log a shared update; others cannot; text is kept in the audit trail', async () => {
+  await rpc(T, 'rpc_log_share', 'collections', 'Collection update: 3 of 4 members paid.', '{"names":false}');
+  const r = (await su(`select detail from audit_log where action='share.update' order by seq desc limit 1`))[0].detail;
+  eq(r.kind, 'collections'); eq(r.names, false); if (!/3 of 4/.test(r.text)) throw new Error('text not kept');
+  await rejects(rpc(AU, 'rpc_log_share', 'loans', 'x', '{}'), /Access denied/);
+  await rejects(rpc(MU, 'rpc_log_share', 'loans', 'x', '{}'), /Access denied/);
+  await rejects(rpc(T, 'rpc_log_share', 'gossip', 'x', '{}'), /Unknown update type/);
+  await rejects(rpc(T, 'rpc_log_share', 'loans', '   ', '{}'), /no message/);
+});
 
 console.log('\nTamper detection');
 await test('verify_integrity detects an edited ledger entry and a deleted audit record', async () => {

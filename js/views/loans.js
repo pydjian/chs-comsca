@@ -2,6 +2,7 @@
    Tabs follow the stages so each officer lands on the work that is waiting for them.
    All state changes go through the domain functions (which enforce roles + dual control). */
 
+import { openShareUpdate } from '../shareupdate.js';
 import {
   esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, segmented, moneyField, parsePesos, centsToInput, toast, modal,
   confirmDialog, memberPicker, badgeForStatus, emptyState, paginate, pageSize, pagerHtml, bindPager, debounce, fmtDate, alertBox,
@@ -56,7 +57,7 @@ export async function renderLoans(mount, ctx) {
   mount.innerHTML = `
     ${pageHeader({
       title: 'Loans', subtitle: cycle ? `${esc(cycle.name)} · ${by.active.length} active, ${money(outstanding)} outstanding` : 'No active cycle — new loans are paused',
-      actions: `<button class="btn" id="exportLoans">${icon('download', 16)}Export</button>${canPrepare && cycle ? `<button class="btn primary" id="newLoan">${icon('plus', 17)}New loan request</button>` : ''}`,
+      actions: `${can('tx.post') ? `<button class="btn" id="shareUpd">${icon('send', 16)}Share update</button>` : ''}<button class="btn" id="exportLoans">${icon('download', 16)}Export</button>${canPrepare && cycle ? `<button class="btn primary" id="newLoan">${icon('plus', 17)}New loan request</button>` : ''}`,
     })}
     <section class="grid g4" aria-label="Loan figures">
       ${kpi({ label: 'Outstanding', value: money(outstanding), sub: `${by.active.length} active loan${by.active.length === 1 ? '' : 's'}`, ic: 'landmark', tone: 'gold' })}
@@ -154,6 +155,7 @@ export async function renderLoans(mount, ctx) {
   mount.querySelector('#lq').addEventListener('input', debounce(e => { L.q = e.target.value; L.page = 1; paintList(); }));
   mount.querySelector('#lOver')?.addEventListener('change', e => { L.filter = e.target.checked ? 'overdue' : ''; L.page = 1; paintList(); });
   mount.querySelector('#newLoan')?.addEventListener('click', () => newLoan());
+  mount.querySelector('#shareUpd')?.addEventListener('click', async () => { try { await openShareUpdate('loans'); } catch (e) { toast(e.message, 'error'); } });
   mount.querySelector('#exportLoans').addEventListener('click', () => download(`loans-${today()}.csv`, toCSV(loans, [
     { label: 'Member No', value: l => memberOf.get(l.memberId)?.memberNo || '' }, { label: 'Member', value: l => memberOf.get(l.memberId)?.name || '' },
     { label: 'Status', value: l => l.status }, { label: 'Principal', value: l => pesosPlain(l.principal) },

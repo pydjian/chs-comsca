@@ -14,6 +14,7 @@ import { validateImport, importTemplate, payrollRows } from '../importer.js';
 import { can } from '../auth.js';
 import { listExpenses, recordExpense, decideExpense, reverseExpense, reverseSavings } from '../domain.js';
 import { memberSummaries, blankSummary } from '../queries.js';
+import { openShareUpdate } from '../shareupdate.js';
 
 const DRAFT_KEY = 'comsca.sheet.draft.v1';
 const state = {
@@ -64,10 +65,11 @@ export async function renderCollections(mount, ctx) {
   ];
 
   mount.innerHTML = `
-    ${pageHeader({ title: 'Collections', subtitle: cycle ? `${esc(cycle.name)} · record what members hand in, one meeting at a time` : 'No active cycle' })}
+    ${pageHeader({ title: 'Collections', subtitle: cycle ? `${esc(cycle.name)} · record what members hand in, one meeting at a time` : 'No active cycle', actions: can('tx.post') ? `<button class="btn" id="shareUpd">${icon('send', 16)}Share update</button>` : '' })}
     ${cycle ? '' : alertBox('warn', '<b>No active savings cycle.</b> Contributions can’t be recorded until an administrator opens one. You can still browse history.')}
     ${tabsHtml(cycle ? tabs : tabs.filter(t => t.id === 'history' || t.id === 'expenses'), state.tab)}
     <div id="pane" class="stack"></div>`;
+  mount.querySelector('#shareUpd')?.addEventListener('click', async () => { try { await openShareUpdate('collections'); } catch (e) { toast(e.message, 'error'); } });
   bindTabs(mount, id => { state.tab = id; renderCollections(mount, ctx); });
   const pane = mount.querySelector('#pane');
 
@@ -262,7 +264,7 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, social, 
     saveDraft();
     const posted = results.ok.reduce((s, x) => s + x.cents, 0);
     await ctx.refreshShell();
-    await modal({
+    const after = await modal({
       title: results.fail.length ? 'Collection partly posted' : 'Collection posted', size: 'lg',
       subtitle: `${results.ok.length} of ${queue.length} contribution${queue.length > 1 ? 's' : ''} recorded for ${fmtDate(S.date)}`,
       body: `
@@ -276,9 +278,10 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, social, 
         const v = c - posted;
         out.innerHTML = v === 0 ? '<span class="badge ok">Matches exactly</span>' : `<span class="badge danger">${v > 0 ? 'Over' : 'Short'} by ${money(Math.abs(v))}</span> Recount before leaving the meeting.`;
       }),
-      actions: [{ label: 'Done', kind: 'primary' }],
+      actions: [...(results.ok.length ? [{ label: 'Share to group chat…', value: 'share' }] : []), { label: 'Done', kind: 'primary' }],
     });
     renderCollections(mount, ctx);
+    if (after === 'share') { try { await openShareUpdate('collections', { date: S.date }); } catch (e) { toast(e.message, 'error'); } }
   }
 }
 

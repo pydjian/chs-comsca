@@ -114,7 +114,7 @@ const q1 = async (sql, params = []) => (await db.query(sql, params)).rows[0];
 const until = async (sql, pred = r => r, ms = 10000) => { const t = Date.now(); for (;;) { const r = (await db.query(sql)).rows[0]; if (r && pred(r)) return r; if (Date.now() - t > ms) return r; await new Promise(x => setTimeout(x, 150)); } };
 const quiet = () => p.addStyleTag({ content: '*{animation:none!important;transition:none!important}' });
 const go = async h => { await p.goto(BASE + 'index.html#/' + h); await p.reload(); await p.waitForSelector('.shell'); await quiet(); await p.waitForTimeout(500); };
-const login = async (u, pw) => { await p.evaluate(() => sessionStorage.clear()); await p.goto(BASE + 'index.html'); await p.waitForSelector('#loginForm'); await p.fill('[name=username]', u); await p.fill('[name=pin]', pw); await p.click('button[type=submit]'); await p.waitForSelector('.shell'); await quiet(); await p.waitForTimeout(500); };
+const login = async (u, pw) => { await p.evaluate(() => { sessionStorage.clear(); localStorage.removeItem('comsca.auth'); }); await p.goto(BASE + 'index.html'); await p.waitForSelector('#loginForm'); await p.fill('[name=username]', u); await p.fill('[name=pin]', pw); await p.click('button[type=submit]'); await p.waitForSelector('.shell'); await quiet(); await p.waitForTimeout(500); };
 const navs = async () => (await p.$$eval('#nav .navlink', a => a.map(x => x.textContent.trim().replace(/\s*\d+$/, '')))).join('|');
 const PW = 'correct horse battery';
 
@@ -285,6 +285,28 @@ await login('tess', 'tess treasurer pw');
 await p.evaluate(async (id) => { const D = await import('/js/domain.js'); const due = await D.loanDue(id); await D.recordRepayment({ loanId: id, amount: due.total, method: 'cash' }); }, XL);
 check('extended loan can be paid off and closes', (await until(`select status from loans where id='${XL}'`, r => r.status === 'closed')).status === 'closed');
 
+console.log('\nStay signed in on this device');
+await login('tess', 'tess treasurer pw');
+await p.reload(); await p.waitForSelector('.shell, #loginForm');
+check('reopening the app keeps you signed in (no new sign-in or code)', (await p.$('#loginForm')) === null);
+await p.evaluate(() => { sessionStorage.clear(); localStorage.removeItem('comsca.auth'); }); await p.goto(BASE + 'index.html'); await p.waitForSelector('#loginForm');
+check('the sign-in form offers "Keep me signed in", ticked by default', await p.isChecked('#loginForm [name=remember]'));
+await p.uncheck('#loginForm [name=remember]'); await p.fill('[name=username]', 'tess'); await p.fill('[name=pin]', 'tess treasurer pw'); await p.click('#loginForm button[type=submit]'); await p.waitForSelector('.shell');
+await p.reload(); await p.waitForSelector('.shell, #loginForm');
+check('unticked: the app still stays signed in through a reload in the same tab, but is not kept in the browser', await p.evaluate(() => localStorage.getItem('comsca.auth') === null));
+await p.evaluate(() => localStorage.removeItem('comsca.remember'));
+const jump = () => p.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() + 11 * 60_000; window.dispatchEvent(new Event('focus')); });
+await login('tess', 'tess treasurer pw'); await jump(); await p.waitForTimeout(1500);
+check('on a remembered device, 11 idle minutes do not sign you out', (await p.$('#loginForm')) === null);
+await p.evaluate(() => { sessionStorage.clear(); localStorage.removeItem('comsca.auth'); }); await p.goto(BASE + 'index.html'); await p.waitForSelector('#loginForm');
+await jump();   // time passes on the sign-in screen
+await p.uncheck('#loginForm [name=remember]'); await p.fill('[name=username]', 'tess'); await p.fill('[name=pin]', 'tess treasurer pw'); await p.click('#loginForm button[type=submit]'); await p.waitForSelector('.shell');
+await p.evaluate(() => window.dispatchEvent(new Event('focus'))); await p.waitForTimeout(1500);
+check('time spent on the sign-in screen does not sign you out right after signing in', (await p.$('.shell')) !== null);
+await jump(); await p.waitForTimeout(1500);
+check('on a shared (unticked) device, 10 idle minutes still sign you out', (await p.$('#loginForm')) !== null);
+await p.evaluate(() => localStorage.removeItem('comsca.remember'));
+
 console.log('\nCouncil offices and cycle statements');
 await login('admin', PW); await go('settings?tab=users'); await p.waitForSelector('[data-office]');
 const offSel = await p.$$('[data-office]');
@@ -301,17 +323,46 @@ const soaMath = await p.evaluate(() => { const t = document.querySelector('.draw
 check('statement has savings, loans, share-out and net position sections', soaMath);
 await p.screenshot({ path: OUT + '30-soa.png', fullPage: false });
 await p.click('.drawer [data-close]');
+
+console.log('\nGroup-chat updates');
+await go('collections'); await p.waitForSelector('#shareUpd'); await p.click('#shareUpd'); await p.waitForSelector('.modal textarea[name=msg]');
+await p.waitForFunction(() => /collection update/.test(document.querySelector('[name=msg]').value));
+const gc1 = await p.inputValue('[name=msg]');
+check('collection update shows counts and totals', /paid/.test(gc1) && /Savings collected: ₱[\d,]+/.test(gc1), gc1);
+check('names are left out by default', !/Maria/.test(gc1) && !/•/.test(gc1), gc1);
+await p.check('[name=names]'); await p.waitForTimeout(200);
+check('ticking names lists who paid', /Paid:/.test(await p.inputValue('[name=msg]')) && /Maria/.test(await p.inputValue('[name=msg]')));
+check('a names warning appears', await p.isVisible('[data-note]'));
+await p.screenshot({ path: OUT + '31-share.png' });
+await p.click('.modal-foot .btn:has-text("Copy")'); await p.waitForTimeout(800);
+const shr = await q1(`select detail from audit_log where action='share.update' order by seq desc limit 1`);
+check('copying records the message in the audit trail', shr && shr.detail.kind === 'collections' && shr.detail.names === true && /collection update/.test(shr.detail.text), JSON.stringify(shr));
+await p.selectOption('[name=kind]', 'unpaid'); await p.waitForFunction(() => /reminder/.test(document.querySelector('[name=msg]').value));
+check('"who hasn\'t paid" always lists names', /reminder/.test(await p.inputValue('[name=msg]')));
+await p.selectOption('[name=kind]', 'payments'); await p.waitForFunction(() => /loan payments/.test(document.querySelector('[name=msg]').value));
+check('loan payments summary builds', /loan payments/.test(await p.inputValue('[name=msg]')));
+await p.selectOption('[name=kind]', 'loans'); await p.waitForFunction(() => /CoMSCA loans/.test(document.querySelector('[name=msg]').value));
+check('loans summary builds', /CoMSCA loans/.test(await p.inputValue('[name=msg]')));
+await p.click('.modal [data-close]');
+await go('loans'); await p.waitForSelector('#shareUpd'); check('Loans page has Share update', true);
+await p.setViewportSize({ width: 360, height: 780 }); await p.click('#shareUpd'); await p.waitForSelector('.modal textarea[name=msg]'); await p.waitForTimeout(500);
+check('composer fits a phone screen', await p.evaluate(() => { const m = document.querySelector('.modal'); return m.scrollWidth <= m.clientWidth + 1 && m.getBoundingClientRect().right <= innerWidth + 1; }));
+await p.screenshot({ path: OUT + '32-share-mobile.png' });
+await p.click('.modal [data-close]'); await p.setViewportSize({ width: 1360, height: 860 });
+await login('tess', 'tess treasurer pw');
+
 await login('m001', 'maria member pass'); await go('me'); await p.click('[data-tab=statement]').catch(() => {}); await p.waitForSelector('[data-soa]');
 await p.click('[data-soa]'); await p.waitForSelector('.drawer .soa');
 check('a member can open their own cycle statement', /Maria/.test(await p.textContent('.drawer .soa')) && (await p.$$('.drawer .soa')).length === 1);
 await p.click('.drawer [data-close]');
 await login('admin', PW);
-await p.evaluate(async () => { const D = await import('/js/domain.js'); await D.createMember({ memberNo: 'M-901', name: 'Zed Mistake', contact: '' }); await D.createMember({ memberNo: 'M-902', name: 'Maria Santos Copy', contact: '' }); });
+await p.evaluate(async () => { const D = await import('/js/domain.js'); const zid = await D.createMember({ memberNo: 'M-901', name: 'Zed Mistake', contact: '' }); const A = await import('/js/auth.js'); await A.createUser({ name: 'Zed Mistake', username: 'zedmistake', password: 'zed temp pass 1', role: 'member', memberId: zid }); await D.createMember({ memberNo: 'M-902', name: 'Maria Santos Copy', contact: '' }); });
 await go('members'); await p.fill('input[type=search]', 'Zed Mistake'); await p.waitForTimeout(500); await p.click('tr.click'); await p.waitForSelector('[data-fix]'); await p.click('[data-fix]'); await p.waitForSelector('.modal [name=confirm]');
 await p.fill('.modal [name=confirm]', 'wrong name'); await p.click('.modal .btn.danger, .modal .btn.primary'); await p.waitForTimeout(500);
 check('removal needs the exact name', /full name/i.test(await p.textContent('.modal')) && (await q1(`select count(*)::int n from members where member_no='M-901'`)).n === 1);
 await p.fill('.modal [name=confirm]', 'Zed Mistake'); await p.click('.modal .btn.danger, .modal .btn.primary'); await p.waitForTimeout(1200);
 check('a member entered by mistake is removed', (await q1(`select count(*)::int n from members where member_no='M-901'`)).n === 0);
+check('their unused login is removed with them', (await q1(`select count(*)::int n from profiles where username='zedmistake'`)).n === 0);
 await go('members'); await p.fill('input[type=search]', 'Maria Santos Copy'); await p.waitForTimeout(500); await p.click('tr.click'); await p.waitForSelector('[data-fix]'); await p.click('[data-fix]'); await p.waitForSelector('.modal [name=mode]');
 await p.selectOption('.modal [name=mode]', 'merge'); await p.selectOption('.modal [name=keep]', { label: /Maria Santos \(M-001\)/.test('') ? '' : (await p.$$eval('.modal [name=keep] option', os => os.find(o => /M-001/.test(o.textContent)).textContent)) });
 await p.fill('.modal [name=confirm]', 'M-902'); await p.click('.modal .btn.danger, .modal .btn.primary'); await p.waitForTimeout(1200);
@@ -546,7 +597,7 @@ console.log('\nTwo-step verification & idle sign-out');
   check('turning it on is written to the audit trail', (await until(`select count(*)::int n from audit_log where action='user.mfa_enabled'`, r => r.n >= 1)).n >= 1);
 
   // fresh sign-in: password first
-  await p.evaluate(() => sessionStorage.clear()); await p.goto(BASE + 'index.html'); await p.waitForSelector('#loginForm');
+  await p.evaluate(() => { sessionStorage.clear(); localStorage.removeItem('comsca.auth'); }); await p.goto(BASE + 'index.html'); await p.waitForSelector('#loginForm');
   await p.fill('[name=username]', 'aldo'); await p.fill('[name=pin]', 'aldo auditor pw1'); await p.click('button[type=submit]');
   await p.waitForSelector('#loginForm [name=code]');
   check('password alone leads to the code step, not the app', (await p.$$('.shell')).length === 0);
@@ -571,10 +622,11 @@ console.log('\nTwo-step verification & idle sign-out');
   await login('aldo', 'aldo auditor pw1');
   check('after a reset, password sign-in works again', /Aldo/.test(await p.textContent('body')));
 
-  // idle: wall clock jumps 11 minutes (phone slept), app wakes
+  // idle (shared device: "keep me signed in" off): wall clock jumps 11 minutes (phone slept), app wakes
+  await p.evaluate(() => localStorage.setItem('comsca.remember', 'no'));
   await p.evaluate(() => { const real = Date.now.bind(Date); window.__realNow = real; Date.now = () => real() + 11 * 60_000; document.dispatchEvent(new Event('visibilitychange')); });
   await p.waitForSelector('#loginForm', { timeout: 8000 }).then(() => check('idle sign-out fires on wake even if timers were frozen', true), () => check('idle sign-out fires on wake even if timers were frozen', false));
-  await p.evaluate(() => { Date.now = window.__realNow; });
+  await p.evaluate(() => { Date.now = window.__realNow; localStorage.removeItem('comsca.remember'); });
 }
 
 console.log('\nAssembly UI');
