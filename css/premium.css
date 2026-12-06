@@ -499,3 +499,27 @@ table.yr tr.yr-total td{font-weight:700;border-top:1.5px solid #111;border-botto
 .user-acts .btn{white-space:nowrap}
 @media (min-width:1100px){.user-acts{flex-wrap:nowrap}}
 @media (max-width:640px){.office-sel{width:100%;max-width:16rem}}
+
+/* Collections meeting sheet */
+.sb-meta{display:contents}
+@media (max-width:640px){
+  .sheet-tools{grid-template-columns:1fr!important}
+  .sheet-tools .search{margin-left:0!important;width:100%}
+  .sheet-tools .field{gap:.4rem}
+  .sheet-tools .chips{gap:.4rem}
+  .sheet-tools .chip{white-space:nowrap;padding:.38rem .8rem}
+  .sheet-bar{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"total clear post" "meta meta meta";gap:.35rem .6rem;align-items:center;padding:.6rem .85rem}
+  .sheet-bar .spacer{display:none}
+  .sheet-bar .sb-total{grid-area:total}
+  .sheet-bar .sb-total b{font-size:1.3rem}
+  .sheet-bar #barPost{grid-area:post;padding:.6rem 1rem;min-height:0;font-size:.95rem}
+  .sheet-bar .sb-meta{grid-area:meta;display:flex;flex-wrap:wrap;gap:.1rem .8rem;border-top:1px solid #ffffff22;padding-top:.35rem}
+  .sheet-bar .sb-meta>div{display:flex;gap:.3rem;align-items:baseline}
+  .sheet-bar .sb-meta small{display:inline;font-size:.7rem}
+  .sheet-bar .sb-meta b{font-size:.82rem}
+  .sheet-bar #barClear{grid-area:clear;padding:.25rem .75rem;min-height:0;font-size:.82rem}
+  #sheetRows .rtable tr{padding:.65rem .9rem;gap:.35rem .8rem}
+  #sheetRows td.lead{grid-column:1/-1;display:flex;gap:.55rem;align-items:baseline;padding:0}
+  #sheetRows td.lead .cell-sub{margin:0}
+  #sheetRows .affix{width:100%!important}
+}

@@ -98,7 +98,7 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, social, 
 
   pane.innerHTML = `
     <div class="card">
-      <div class="toolbar">
+      <div class="toolbar sheet-tools">
         <label style="min-width:170px">Meeting date<input type="date" id="sDate" value="${esc(S.date)}" max="${today()}"></label>
         <div class="field"><span>Fill all blank rows with</span><div class="chips" id="fillChips">
           ${unit.map(v => `<button type="button" class="chip" data-fill="${v}">${money(v)}</button>`).join('')}
@@ -110,10 +110,12 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, social, 
     </div>
     <div class="card flush"><div id="sheetRows"></div></div>
     <div class="sheet-bar" id="bar" role="region" aria-label="Collection total">
-      <div><small>Members paying</small><b id="barCount">0</b></div>
-      <div><small>Savings</small><b id="barSav">₱0.00</b></div>
-      <div><small>Social Fund</small><b id="barSoc">₱0.00</b></div>
-      <div><small>Total cash</small><b id="barTotal">₱0.00</b></div>
+      <div class="sb-meta">
+        <div><small>Members paying</small><b id="barCount">0</b></div>
+        <div><small>Savings</small><b id="barSav">₱0.00</b></div>
+        <div><small>Social Fund</small><b id="barSoc">₱0.00</b></div>
+      </div>
+      <div class="sb-total"><small>Total cash</small><b id="barTotal">₱0.00</b></div>
       <span class="spacer"></span>
       <button class="btn" id="barClear" style="background:#ffffff1f;border-color:#ffffff40;color:#fff">Clear</button>
       <button class="btn gold lg" id="barPost" disabled>Review &amp; post</button>
@@ -149,10 +151,10 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, social, 
           <td class="lead" data-label="Member"><div class="cell-main">${esc(m.name)}</div><div class="cell-sub">${esc(m.memberNo)}</div></td>
           <td class="num hide-m">${money(s.balance)}</td>
           <td class="hide-m">${s.lastDate ? fmtDate(s.lastDate) : '—'}</td>
-          <td class="num nolabel" data-label="Amount">${r.dup ? `<span class="badge ok">${icon('check', 12)}Already recorded for this date</span>`
+          <td class="num" data-label="Savings (₱)">${r.dup ? `<span class="badge ok">${icon('check', 12)}Already recorded for this date</span>`
             : `<span class="affix" style="display:inline-block;width:150px"><span>₱</span><input class="amt-in" data-money inputmode="decimal" aria-label="Amount for ${esc(m.name)}" value="${esc(r.raw)}" placeholder="0.00" ${r.error ? 'aria-invalid="true"' : ''}></span>
             <div class="err" style="min-height:0;font-size:.74rem" data-err>${esc(r.error)}</div>`}</td>
-          <td class="num nolabel" data-label="Social Fund">${r.socDup ? `<span class="badge ok">${icon('check', 12)}Recorded</span>`
+          <td class="num" data-label="Social Fund (₱)">${r.socDup ? `<span class="badge ok">${icon('check', 12)}Recorded</span>`
             : `<span class="affix" style="display:inline-block;width:130px"><span>₱</span><input class="soc-in" data-money inputmode="decimal" aria-label="Social Fund for ${esc(m.name)}" value="${esc(r.socRaw)}" placeholder="0.00" ${r.socError ? 'aria-invalid="true"' : ''}></span>
             <div class="err" style="min-height:0;font-size:.74rem">${esc(r.socError)}</div>`}</td></tr>`;
       }).join('')}</tbody></table></div>` : emptyState('No member matches your search.', { ic: 'search' });
