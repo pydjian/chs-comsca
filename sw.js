@@ -1,7 +1,7 @@
 /* Service worker: caches the app shell (HTML/CSS/JS) so it loads fast. It never touches data — all records come live from Supabase
    (cross-origin requests are ignored below). */
 
-const CACHE = 'comsca-chs-v53';
+const CACHE = 'comsca-chs-v54';
 const FONTS = 'comsca-fonts-v1';
 const PRECACHE = [
   './',
@@ -9,6 +9,7 @@ const PRECACHE = [
   './manifest.webmanifest',
   './css/app.css',
   './css/premium.css',
+  './css/dark.css',
   './js/fx.js',
   './js/pwa.js',
   './js/crypto.js',
@@ -22,6 +23,7 @@ const PRECACHE = [
   './js/loanchange.js',
   './js/cyclesoa.js',
   './js/shareupdate.js',
+  './js/theme.js',
   './js/membercleanup.js',
   './js/yearend.js',
   './js/importer.js',

@@ -572,7 +572,7 @@ table.yr tr.yr-total td{font-weight:700;border-top:1.5px solid #111;border-botto
 .me-menu[hidden]{display:none}
 .me-menu-head{padding:.55rem .65rem .6rem;border-bottom:1px solid var(--line,#e3e8e2);margin-bottom:.3rem;display:grid;gap:.1rem}
 .me-menu-head b{font-size:.9rem;line-height:1.25;overflow-wrap:anywhere}.me-menu-head span{font-size:.76rem;color:var(--muted)}
-.me-menu button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:.7rem;padding:.65rem .7rem;border-radius:9px;font-size:.9rem;font-weight:600;cursor:pointer;min-height:42px}
-.me-menu button:hover,.me-menu button:focus-visible{background:#eef4ef;outline:none}
-.me-menu button.danger{color:#a8322a}.me-menu button.danger:hover,.me-menu button.danger:focus-visible{background:#fbebeb}
+.me-menu>button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:.7rem;padding:.65rem .7rem;border-radius:9px;font-size:.9rem;font-weight:600;cursor:pointer;min-height:42px}
+.me-menu>button:hover,.me-menu>button:focus-visible{background:#eef4ef;outline:none}
+.me-menu>button.danger{color:#a8322a}.me-menu>button.danger:hover,.me-menu>button.danger:focus-visible{background:#fbebeb}
 .me-menu hr{border:0;border-top:1px solid var(--line,#e3e8e2);margin:.3rem 0}

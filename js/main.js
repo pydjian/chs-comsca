@@ -14,6 +14,7 @@ import { renderSetup, renderLogin } from './views/auth.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderPortal } from './views/portal.js';
 import { openChangePassword } from './views/account.js';
+import { applyTheme, themeControl, bindThemeControl } from './theme.js';
 import { renderAssembly } from './views/assembly.js';
 import { openTwoStep } from './views/twostep.js';
 import { renderSocial } from './views/social.js';
@@ -24,6 +25,7 @@ import { renderReports } from './views/reports.js';
 import { renderAudit } from './views/audit.js';
 import { renderSettings } from './views/settings.js';
 
+applyTheme();
 const IDLE_LIMIT_MS = 10 * 60_000;
 const IDLE_WARN_MS = 60_000;
 
@@ -154,6 +156,7 @@ function buildShell() {
           </button>
           <div class="me-menu" id="meMenu" role="menu" aria-label="Account" hidden>
             <div class="me-menu-head"><b>${esc(niceName(user.name))}</b><span>${esc(ROLES[user.role])}</span></div>
+            <div class="me-theme"><span>Appearance</span>${themeControl(icon)}</div>
             <button type="button" role="menuitem" id="changePw">${icon('key', 18)}<span>Account &amp; password</span></button>
             <button type="button" role="menuitem" id="twoStep">${icon('shield', 18)}<span>Two-step verification</span></button>
             <hr>
@@ -177,6 +180,7 @@ function buildShell() {
     <nav class="bottom-nav" id="bottomNav" aria-label="Main"></nav>`;
   document.getElementById('signOut').addEventListener('click', signOut);
   initAccountMenu();
+  bindThemeControl(document.getElementById('meMenu'));
   initSidebar();
   initInstallUI();
   initBell();
@@ -235,11 +239,13 @@ function openMore(rest) {
     body: `<div class="stack-sm">
       ${rest.map(r => `<a class="btn block" style="justify-content:flex-start" href="${r.path}" data-go>${icon(r.icon, 18)}${esc(r.label)}</a>`).join('')}
       ${installState() !== 'installed' ? `<button type="button" class="btn block" data-install style="justify-content:flex-start">${icon('download', 18)}Install app</button>` : ''}
+      <div class="me-theme"><span>Appearance</span>${themeControl(icon)}</div>
       <button type="button" class="btn block" data-pw style="justify-content:flex-start">${icon('key', 18)}Change password</button>
       <button type="button" class="btn block" data-2fa style="justify-content:flex-start">${icon('shield', 18)}Two-step verification</button>
       <button type="button" class="btn block outline-danger" data-out style="justify-content:flex-start">${icon('logout', 18)}Sign out</button></div>`,
     actions: [{ label: 'Close' }],
   });
+  bindThemeControl(document.querySelector('.modal'));
   document.querySelectorAll('.modal [data-go]').forEach(a => a.addEventListener('click', () => document.querySelector('.modal [data-close]')?.click()));
   document.querySelector('.modal [data-install]')?.addEventListener('click', () => { document.querySelector('.modal [data-close]')?.click(); setTimeout(runInstall, 60); });
   document.querySelector('.modal [data-2fa]')?.addEventListener('click', () => { document.querySelector('.modal [data-close]')?.click(); setTimeout(async () => { if (await openTwoStep()) refreshBell(); }, 60); });
