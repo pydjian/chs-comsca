@@ -656,6 +656,19 @@ console.log('\nAssembly UI');
   await p.fill('.modal [name=title]', 'Assembly this Friday'); await p.fill('.modal [name=body]', 'Please bring your passbook.'); await p.check('.modal [name=pinned]');
   await p.click('.modal .btn.primary'); await p.waitForSelector('.notice.pinned');
   check('treasurer posts a pinned announcement', /Assembly this Friday/.test(await p.textContent('#pane')));
+  // regression: a load that started before a save must not put its older rows back into the cache after invalidate()
+  await p.route(/\/rest\/v1\/announcements/, async r => { await new Promise(s => setTimeout(s, 900)); r.continue(); });
+  const race = await p.evaluate(async () => {
+    const D = await import('/js/db.js'), S = await import('/js/supa.js'), sleep = ms => new Promise(r => setTimeout(r, ms));
+    D.invalidate(); const first = D.all('announcements');          // a render starts loading
+    await S.rpc('rpc_post_announcement', { p_title: 'Race check', p_body: 'x', p_pinned: false, p_expires: null });
+    D.invalidate(); const second = D.all('announcements');         // the page reloads its data after the save
+    await sleep(1000);                                              // the first (older) load finishes here
+    const third = await D.all('announcements');                     // the next read must still see the new notice
+    await first; await second; return third.some(a => a.title === 'Race check');
+  });
+  await p.unroute(/\/rest\/v1\/announcements/);
+  check('an older load cannot hide a notice posted meanwhile', race === true);
   await p.click('[data-tab=meetings]'); await p.click('#newBtn'); await p.waitForSelector('.modal [name=minutes]');
   await p.fill('.modal [name=title]', 'December meeting'); await p.click('#allAtt'); await p.fill('.modal [name=minutes]', 'Called to order. Budget approved.');
   await p.click('.modal .btn.primary'); await p.waitForSelector('tr.click');

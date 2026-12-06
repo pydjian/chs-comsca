@@ -6,7 +6,8 @@ import { selectAll } from './supa.js';
 export const uid = () => crypto.randomUUID();
 const cache = new Map();
 const inflight = new Map();
-export function invalidate() { cache.clear(); inflight.clear(); }
+let gen = 0;   // bumped on every invalidate(), so a load that started before a save can never put its older rows back into the cache
+export function invalidate() { gen++; cache.clear(); inflight.clear(); }
 
 const n = v => (v == null ? 0 : Number(v));   // bigint columns arrive as numbers; centavo totals stay far below 2^53
 
@@ -89,7 +90,13 @@ const loaders = {
 export async function all(store) {
   if (cache.has(store)) return cache.get(store).slice();
   if (!loaders[store]) throw new Error(`Unknown data set: ${store}`);
-  if (!inflight.has(store)) inflight.set(store, loaders[store]().then(rows => { cache.set(store, rows); inflight.delete(store); return rows; }, e => { inflight.delete(store); throw e; }));
+  if (!inflight.has(store)) {
+    const g = gen;
+    const p = loaders[store]().then(
+      rows => { if (g === gen) cache.set(store, rows); if (inflight.get(store) === p) inflight.delete(store); return rows; },
+      e => { if (inflight.get(store) === p) inflight.delete(store); throw e; });
+    inflight.set(store, p);
+  }
   return (await inflight.get(store)).slice();
 }
 export async function get(store, key) { return (await all(store)).find(r => r.id === key || r.k === key) || null; }
