@@ -124,7 +124,7 @@ function buildShell() {
       <div class="main-col">
         <header class="topbar">
           <button type="button" class="sb-toggle" id="sbToggle" aria-controls="nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar ( [ )">${icon('panel', 20)}</button>
-          <div class="brand-m"><img class="mark" src="icons/logo-128.png" alt="" width="30" height="30">CoMSCA</div>
+          <div class="brand-m"><img class="mark" src="icons/logo-128.png" alt="" width="30" height="30"><div class="bm-t"><span>CoMSCA</span><small id="brandCycle"></small></div></div>
           <div class="spacer"></div>
           <button type="button" class="icon-btn bell" id="bellBtn" aria-label="Notifications" title="Notifications">${icon('bell', 20)}<span class="bell-dot" id="bellDot" hidden></span></button>
           <button type="button" class="pill install-pill" id="installPill" hidden>${icon('download', 14)}<span class="ip-t">Install app</span></button>
@@ -176,6 +176,7 @@ async function refreshShell() {
   bn.querySelector('#moreBtn').addEventListener('click', () => openMore(rest));
 
   const pill = document.getElementById('cyclePill');
+  { const bc = document.getElementById('brandCycle'); if (bc) bc.textContent = cycle ? cycle.name : ''; }
   if (pill) {
     const canCycle = can('cycle.manage');
     pill.innerHTML = cycle
