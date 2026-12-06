@@ -324,6 +324,25 @@ check('statement has savings, loans, share-out and net position sections', soaMa
 await p.screenshot({ path: OUT + '30-soa.png', fullPage: false });
 await p.click('.drawer [data-close]');
 
+console.log('\nAccount menu');
+await go('dashboard'); await p.waitForSelector('#meBtn');
+check('account menu starts closed', await p.$eval('#meMenu', e => e.hidden));
+await p.click('#meBtn'); await p.waitForTimeout(150);
+const mtxt = await p.textContent('#meMenu');
+check('menu has labelled items', /Account & password/.test(mtxt) && /Two-step verification/.test(mtxt) && /Sign out/.test(mtxt));
+check('name is not shown in capitals', await p.$eval('#meBtn .who b', e => !(e.textContent === e.textContent.toUpperCase() && e.textContent.length > 3)));
+check('menu stays inside the window', await p.$eval('#meMenu', e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }));
+await p.screenshot({ path: OUT + '33-account-menu.png' });
+await p.keyboard.press('Escape'); await p.waitForTimeout(100);
+check('Escape closes the menu and returns focus', await p.$eval('#meMenu', e => e.hidden) && await p.evaluate(() => document.activeElement.id === 'meBtn'));
+await p.click('#meBtn'); await p.click('#changePw'); await p.waitForSelector('.modal');
+check('Account & password opens the password dialog', /password/i.test(await p.textContent('.modal')));
+await p.click('.modal [data-close]');
+await p.click('#sbToggle'); await p.waitForTimeout(300); await p.click('#meBtn'); await p.waitForTimeout(150);
+check('menu works with the sidebar collapsed and stays on screen', await p.$eval('#meMenu', e => { const r = e.getBoundingClientRect(); return !e.hidden && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth; }));
+await p.screenshot({ path: OUT + '34-account-menu-collapsed.png' });
+await p.keyboard.press('Escape'); await p.click('#sbToggle'); await p.waitForTimeout(200);
+
 console.log('\nGroup-chat updates');
 await go('collections'); await p.waitForSelector('#shareUpd'); await p.click('#shareUpd'); await p.waitForSelector('.modal textarea[name=msg]');
 await p.waitForFunction(() => /collection update/.test(document.querySelector('[name=msg]').value));
@@ -587,7 +606,7 @@ console.log('\nTwo-step verification & idle sign-out');
   const aldo = (await q1(`select u.id from auth.users u join public.profiles p on p.id=u.id where p.username='aldo'`)).id;
   await p.setViewportSize({ width: 1360, height: 860 });
   await login('aldo', 'aldo auditor pw1');
-  await p.click('#twoStep'); await p.waitForSelector('.modal .qr img');
+  await p.click('#meBtn'); await p.click('#twoStep'); await p.waitForSelector('.modal .qr img');
   check('2-step setup shows a QR code and manual key', (await p.$$('.modal .qr img')).length === 1 && /JBSWY3DPEHPK3PXP/.test(await p.textContent('.modal .secret')));
   await p.screenshot({ path: OUT + '26-twostep-setup.png' });
   await p.fill('.modal [name=code]', '000000'); await p.click('.modal .btn.primary'); await p.waitForTimeout(500);

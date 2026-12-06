@@ -95,6 +95,39 @@ window.addEventListener('offline', () => { paintConnectivity(); toast('You are o
 
 /* ---------------- Shell ---------------- */
 
+/** Names are often typed in capitals; show them in normal capitalisation (mixed-case names are left alone). */
+function niceName(n) {
+  n = String(n || '');
+  return n === n.toUpperCase() && n !== n.toLowerCase() ? n.toLowerCase().replace(/(^|[\s.\-'])([a-zñ])/g, (_, a, b) => a + b.toUpperCase()) : n;
+}
+
+function initAccountMenu() {
+  const btn = document.getElementById('meBtn'), menu = document.getElementById('meMenu');
+  if (!btn || !menu) return;
+  const items = () => [...menu.querySelectorAll('[role=menuitem]')];
+  const close = (refocus = false) => { if (menu.hidden) return; menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); if (refocus) btn.focus(); };
+  const open = () => {
+    if (menu.parentElement !== document.body) document.body.appendChild(menu);   // above the page, never clipped by the sidebar
+    menu.hidden = false; btn.setAttribute('aria-expanded', 'true');
+    const r = btn.getBoundingClientRect(), collapsed = document.querySelector('.shell')?.classList.contains('collapsed');
+    menu.style.position = 'fixed';
+    menu.style.width = collapsed ? '230px' : Math.max(r.width, 230) + 'px';
+    menu.style.left = (collapsed ? r.right + 10 : r.left) + 'px';
+    menu.style.bottom = (innerHeight - (collapsed ? r.bottom : r.top) + (collapsed ? 0 : 8)) + 'px';
+    items()[0]?.focus();
+  };
+  btn.addEventListener('click', () => (menu.hidden ? open() : close()));
+  document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target) && !btn.contains(e.target)) close(); });
+  menu.addEventListener('click', e => { if (e.target.closest('[role=menuitem]')) close(); });
+  window.addEventListener('resize', () => close());
+  document.addEventListener('keydown', e => {
+    if (menu.hidden) return;
+    if (e.key === 'Escape') { e.preventDefault(); close(true); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const a = items(), i = a.indexOf(document.activeElement); a[(i + (e.key === 'ArrowDown' ? 1 : -1) + a.length) % a.length].focus(); }
+    if (e.key === 'Tab') close();
+  });
+}
+
 async function signOut() {
   await logout();
   boot();
@@ -114,11 +147,18 @@ function buildShell() {
         <nav id="nav" aria-label="Main"></nav>
         <button type="button" class="navlink install" id="installBtn" hidden title="Install CoMSCA as an app">${icon('download', 19)}<span>Install app</span></button>
         <div class="me">
-          <span class="avatar" aria-hidden="true">${esc(initials(user.name))}</span>
-          <div class="who"><b>${esc(user.name)}</b><span>${esc(ROLES[user.role])}</span></div>
-          <button class="icon-btn" id="changePw" aria-label="Change password" title="Change password">${icon('key', 18)}</button>
-          <button class="icon-btn" id="twoStep" aria-label="Two-step verification" title="Two-step verification">${icon('shield', 18)}</button>
-          <button class="icon-btn" id="signOut" aria-label="Sign out" title="Sign out">${icon('logout', 18)}</button>
+          <button type="button" class="me-btn" id="meBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="meMenu" title="${esc(user.name)}">
+            <span class="avatar" aria-hidden="true">${esc(initials(user.name))}</span>
+            <span class="who"><b>${esc(niceName(user.name))}</b><span>${esc(ROLES[user.role])}</span></span>
+            <span class="me-chev" aria-hidden="true">${icon('chevup', 16)}</span>
+          </button>
+          <div class="me-menu" id="meMenu" role="menu" aria-label="Account" hidden>
+            <div class="me-menu-head"><b>${esc(niceName(user.name))}</b><span>${esc(ROLES[user.role])}</span></div>
+            <button type="button" role="menuitem" id="changePw">${icon('key', 18)}<span>Account &amp; password</span></button>
+            <button type="button" role="menuitem" id="twoStep">${icon('shield', 18)}<span>Two-step verification</span></button>
+            <hr>
+            <button type="button" role="menuitem" id="signOut" class="danger">${icon('logout', 18)}<span>Sign out</span></button>
+          </div>
         </div>
       </aside>
       <div class="main-col">
@@ -136,6 +176,7 @@ function buildShell() {
     </div>
     <nav class="bottom-nav" id="bottomNav" aria-label="Main"></nav>`;
   document.getElementById('signOut').addEventListener('click', signOut);
+  initAccountMenu();
   initSidebar();
   initInstallUI();
   initBell();
@@ -190,7 +231,7 @@ async function refreshShell() {
 function openMore(rest) {
   const user = session();
   modal({
-    title: user.name, subtitle: esc(ROLES[user.role]), size: 'sm',
+    title: niceName(user.name), subtitle: esc(ROLES[user.role]), size: 'sm',
     body: `<div class="stack-sm">
       ${rest.map(r => `<a class="btn block" style="justify-content:flex-start" href="${r.path}" data-go>${icon(r.icon, 18)}${esc(r.label)}</a>`).join('')}
       ${installState() !== 'installed' ? `<button type="button" class="btn block" data-install style="justify-content:flex-start">${icon('download', 18)}Install app</button>` : ''}
