@@ -577,6 +577,10 @@ table.yr tr.yr-total td{font-weight:700;border-top:1.5px solid #111;border-botto
 .me-menu>button.danger{color:#a8322a}.me-menu>button.danger:hover,.me-menu>button.danger:focus-visible{background:#fbebeb}
 .me-menu hr{border:0;border-top:1px solid var(--line,#e3e8e2);margin:.3rem 0}
 
+/* The account block sits at the bottom of the sidebar however short the menu is (an earlier rule reset its auto margin). */
+.sidebar .me{margin-top:auto;margin-bottom:0;padding-bottom:.2rem}
+.sidebar #nav,.sidebar nav{flex:0 0 auto}
+
 /* ---- Fingerprint lock and Quick Balance ---- */
 .bio-lock{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:1.2rem;background:radial-gradient(900px 500px at 80% -10%,#c9a24b22,transparent 60%),linear-gradient(185deg,#0b4636,#05261c);animation:fadeIn .2s ease both}
 .bio-card{width:min(360px,100%);text-align:center;background:var(--surface,#fff);color:var(--ink,#16302a);border-radius:20px;padding:1.6rem 1.3rem 1.2rem;box-shadow:var(--shadow-lg);display:grid;gap:.6rem;justify-items:center}
