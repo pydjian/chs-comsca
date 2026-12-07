@@ -6,7 +6,7 @@ import { esc, money, icon, modal, toast, fmtDate, alertBox } from './ui.js';
 import { rpc } from './supa.js';
 import { today } from './ledger.js';
 import { all } from './db.js';
-import { getPolicy, activeCycle, listMembers, listSavings, listLoans, listSocialContributions } from './domain.js';
+import { getPolicy, activeCycle, dashboardStats, listMembers, listSavings, listLoans, listSocialContributions } from './domain.js';
 import { loanOverdue, nextInstalment } from './queries.js';
 
 const manilaDay = iso => iso ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(iso)) : '';
@@ -69,6 +69,10 @@ export function buildMessage(kind, { from, to, names = false, amounts = false, c
     if (overdue.length) { if (missing.length) L.push(''); L.push('Loan payments past due:'); listNames(L, overdue.map(o => amounts ? `${o.name} – ${peso(o.amount)}${o.days ? `, ${o.days} day${o.days === 1 ? '' : 's'} late` : ''}` : o.name)); }
     if (missing.length || overdue.length) L.push('', 'Please settle with the treasurer. Thank you! 🙏');
   }
+  if (data?.footer) {   // today's balances, so the group sees where the money stands whatever the update was about
+    const f = data.footer;
+    L.push('', '━━━━━━━━━━', `As of ${fmtDate(f.asOf)}`, `Funds Held: ${peso(f.funds)}`, `Lendable Amount: ${peso(f.lendable)}`, `Social Fund: ${peso(f.social)}`);
+  }
   return L.join('\n');
 }
 function listNames(L, items) {
@@ -78,7 +82,11 @@ function listNames(L, items) {
 }
 
 /** Gathers the rows each message is built from. */
-export async function gatherData(kind, { from, to }) {
+export async function gatherData(kind, range) {
+  const [rows, st] = await Promise.all([gatherRows(kind, range), dashboardStats().catch(() => null)]);
+  return st ? { ...rows, footer: { asOf: today(), funds: st.totalCash, lendable: st.lendable, social: st.socialFund } } : rows;
+}
+async function gatherRows(kind, { from, to }) {
   const [members, cycle, policy] = await Promise.all([listMembers(), activeCycle(), getPolicy()]);
   const nameOf = new Map(members.map(m => [m.id, m.name]));
   const active = members.filter(m => m.status === 'active');

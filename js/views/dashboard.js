@@ -20,7 +20,10 @@ const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 function greeting(name) {
   const hr = Number(new Date().toLocaleString('en-PH', { hour: 'numeric', hour12: false, timeZone: 'Asia/Manila' }));
   const part = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
-  return `${part}, ${name.split(' ')[0]}`;
+  // Show the whole given name ("Wilfred John"). A "Surname, Given names" entry is turned around; capitals are tidied.
+  let n = String(name || '').trim(); if (n.includes(',')) n = n.split(',').slice(1).join(' ').trim() || n;
+  if (n === n.toUpperCase() && n !== n.toLowerCase()) n = n.toLowerCase().replace(/(^|[\s.\-'])([a-zñ])/g, (_, a, b) => a + b.toUpperCase());
+  return `${part}, ${n}`;
 }
 
 /** The work queue for this role. Pure: facts in, rows out. */

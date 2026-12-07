@@ -367,7 +367,11 @@ await test('on: a member sees everyone\'s posted payments and loans, names and a
   const kinds = new Set(r.map(x => x.kind));
   for (const k of ['contribution', 'repayment', 'loan']) if (!kinds.has(k)) throw new Error('missing ' + k + ' in feed');
   if (!r.some(x => x.member_name && x.amount > 0)) throw new Error('no names/amounts');
-  eq(Object.keys(r[0]).sort().join(), 'amount,at,id,kind,member_name');
+  eq(Object.keys(r[0]).sort().join(), 'amount,at,id,kind,member_name,tx_date');
+  if (!r.every(x => /^\d{4}-\d\d-\d\d/.test(String(x.tx_date instanceof Date ? x.tx_date.toISOString() : x.tx_date)))) throw new Error('every feed row needs its transaction date');
+  const sv = await su(`select tx_date from savings_transactions where id = $1`, [r.find(x => x.id.startsWith('c:')).id.slice(2)]);
+  eq(String(r.find(x => x.id.startsWith('c:')).tx_date instanceof Date ? r.find(x => x.id.startsWith('c:')).tx_date.toISOString().slice(0, 10) : r.find(x => x.id.startsWith('c:')).tx_date).slice(0, 10), String(sv[0].tx_date instanceof Date ? sv[0].tx_date.toISOString().slice(0, 10) : sv[0].tx_date).slice(0, 10), 'contribution date is the transaction date:');
+  eq((await su(`select public.date_text(date '2026-12-05') t`))[0].t, 'Dec 5, 2026');
   const own = r.filter(x => x.id.startsWith('c:')).length, all = (await su(`select count(*)::int n from savings_transactions where kind='contribution' and reversed_at is null`))[0].n;
   eq(own, Math.min(all, 100), 'contributions in feed:');
 });
@@ -440,7 +444,7 @@ await test('only an administrator can save the push key, and it must look like o
 await test('with both on, a posted contribution is queued with the name and amount', async () => {
   await rpc(T, 'rpc_record_contribution', M1, 31245, 'cash', null, null, TD, null, key());
   const o = await outbox(); eq(o.length, 1);
-  eq(o[0].title, 'Contribution posted'); if (!/contributed ₱312\.45 to savings\.$/.test(o[0].body)) throw new Error('body: ' + o[0].body);
+  eq(o[0].title, 'Contribution posted'); if (!/contributed ₱312\.45 to savings on [A-Z][a-z]{2} \d{1,2}, \d{4}\.$/.test(o[0].body)) throw new Error('body: ' + o[0].body);
   eq(o[0].tag, 't:' + o[0].ref); eq(o[0].sent_at, null);
 });
 await test('a loan release and a loan payment are queued too', async () => {
@@ -449,7 +453,7 @@ await test('a loan release and a loan payment are queued too', async () => {
   const today = (await su(`select (current_date)::text d`))[0].d;
   await rpc(T, 'rpc_record_repayment', L, 10000, 'cash', null, today, key());
   const o = await outbox(); const rel = o.find(r => r.ref === 'l:' + L), pay = o.find(r => r.ref.startsWith('r:'));
-  if (!rel || rel.title !== 'Loan released' || !/received a loan of ₱500\.00\.$/.test(rel.body)) throw new Error('release row: ' + JSON.stringify(rel));
+  if (!rel || rel.title !== 'Loan released' || !/received a loan of ₱500\.00 on [A-Z][a-z]{2} \d{1,2}, \d{4}\.$/.test(rel.body)) throw new Error('release row: ' + JSON.stringify(rel));
   if (!pay || pay.title !== 'Loan payment posted' || !/paid ₱100\.00 towards/.test(pay.body)) throw new Error('payment row: ' + JSON.stringify(pay));
 });
 await test('the queue is private: members and officers cannot read it', async () => {

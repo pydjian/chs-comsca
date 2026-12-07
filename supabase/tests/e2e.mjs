@@ -384,6 +384,7 @@ await p.waitForFunction(() => /collection update/.test(document.querySelector('[
 const gc1 = await p.inputValue('[name=msg]');
 check('collection update shows counts and totals', /paid/.test(gc1) && /Savings collected: ₱[\d,]+/.test(gc1), gc1);
 check('names are left out by default', !/Maria/.test(gc1) && !/•/.test(gc1), gc1);
+check('message ends with a footer: funds held, lendable amount, Social Fund', /━+\nAs of [A-Z][a-z]{2} \d{1,2}, \d{4}\nFunds Held: ₱[\d,]+(\.\d\d)?\nLendable Amount: ₱[\d,]+(\.\d\d)?\nSocial Fund: ₱[\d,]+(\.\d\d)?$/.test(gc1), gc1.slice(-200));
 await p.check('[name=names]'); await p.waitForTimeout(200);
 check('ticking names lists who paid', /Paid:/.test(await p.inputValue('[name=msg]')) && /Maria/.test(await p.inputValue('[name=msg]')));
 check('a names warning appears', await p.isVisible('[data-note]'));
@@ -522,6 +523,7 @@ check('turning it on is saved and audited', (await q1(`select value from org_set
 await go('dashboard'); await p.click('#bellBtn'); await p.waitForSelector('.modal');
 const bellTxt = await p.textContent('.modal');
 check('bell lists posted contributions, loan payments and released loans with names', /Contribution posted/.test(bellTxt) && /Loan payment posted/.test(bellTxt) && /Loan released/.test(bellTxt), bellTxt.slice(0, 300));
+check('each posted transaction shows its date', /Contribution posted[\s\S]*?(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}, \d{4}/.test(bellTxt) && /paid ₱[\d,.]+ towards a loan instalment on [A-Z][a-z]{2} \d{1,2}, \d{4}/.test(bellTxt), bellTxt.slice(0, 400));
 await p.screenshot({ path: OUT + '33-transparency-bell.png' });
 await p.click('.modal [data-close]'); await p.waitForTimeout(150);
 await go('settings?tab=alerts'); await p.click('#txOn'); await p.waitForTimeout(900);
@@ -747,6 +749,23 @@ console.log('\nAssembly UI');
   await login('tess', 'tess treasurer pw'); await go('assembly?tab=votes'); await p.click('[data-close]'); await confirm(); await p.waitForSelector('.poll .res');
   check('closing shows the breakdown', /Most votes/.test(await p.textContent('.poll')) && /1 of \d+ members voted/.test(await p.textContent('.poll')));
   await p.screenshot({ path: OUT + '30-results.png' });
+}
+
+console.log('\nGreeting, receipts in dark mode');
+{
+  const origName = (await q1(`select full_name from profiles where username='admin'`)).full_name;
+  await db.query(`update profiles set full_name='Wilfred John' where username='admin'`);
+  await login('admin', PW); await go('dashboard'); await p.waitForSelector('.page-head h1, h1');
+  const gh = await p.textContent('h1');
+  check('the greeting shows the whole given name', /, Wilfred John$/.test(gh.trim()), gh);
+  await db.query(`update profiles set full_name='SANTOS, MARIA CLARA' where username='admin'`);
+  await login('admin', PW); await go('dashboard'); await p.waitForSelector('h1');
+  check('"Surname, Given" is turned around and capitals tidied', /, Maria Clara$/.test((await p.textContent('h1')).trim()), await p.textContent('h1'));
+  await db.query(`update profiles set full_name=$1 where username='admin'`, [origName]);
+  await login('m001', 'maria member pass'); await p.evaluate(() => localStorage.setItem('comsca.theme', 'dark')); await p.reload(); await p.waitForSelector('#estOut .kv');
+  const rc = await p.$eval('#estOut', e => [getComputedStyle(e).backgroundImage, getComputedStyle(e.querySelector('dd')).color]);
+  check('loan estimator result is readable in dark mode (light text on a dark panel)', !/255, 255, 255/.test(rc[0]) && lum(rc[1]) > .5, JSON.stringify(rc));
+  await p.evaluate(() => localStorage.removeItem('comsca.theme')); await p.reload(); await p.waitForTimeout(300);
 }
 
 console.log('\nOperations improvements');

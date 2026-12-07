@@ -52,7 +52,8 @@ export function memberNotifications({ loans, dividends, polls = [], myVotes = []
 const TX_TEXT = { contribution: ['Contribution posted', 'contributed', 'savings'], repayment: ['Loan payment posted', 'paid', 'a loan instalment'], loan: ['Loan released', 'received a loan of', ''] };
 export function transactionNotification(r) {
   const [title, verb, what] = TX_TEXT[r.kind] || ['Transaction posted', 'had a transaction of', ''];
-  const text = r.kind === 'loan' ? `${r.member_name} ${verb} ${money(r.amount)}.` : `${r.member_name} ${verb} ${money(r.amount)}${what && r.kind === 'repayment' ? ' towards ' + what : ' to ' + what}.`;
+  const on = r.tx_date ? ` on ${fmtDate(r.tx_date)}` : '';   // the date the transaction is recorded for
+  const text = r.kind === 'loan' ? `${r.member_name} ${verb} ${money(r.amount)}${on}.` : `${r.member_name} ${verb} ${money(r.amount)}${what && r.kind === 'repayment' ? ' towards ' + what : ' to ' + what}${on}.`;
   return { tone: 'info', ic: r.kind === 'loan' ? 'landmark' : 'banknote', title, text, href: null, id: `t:${r.id}`, tx: true, at: r.at };
 }
 export async function loadTransactions() {

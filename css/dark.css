@@ -69,6 +69,14 @@
 [data-theme=dark] .kpi.gold .ic{color:#e3bf6a}
 [data-theme=dark] .tab[aria-selected=true] .count,[data-theme=dark] .bars .bar i{border-color:#2a5646}
 
+/* receipts and quotes (loan estimator, pay-off, payment receipts) and segmented switches (Cash / Digital) */
+[data-theme=dark] .receipt{background:linear-gradient(180deg,var(--surface-2),var(--surface));border-color:var(--line-2);color:var(--ink)}
+[data-theme=dark] .receipt .big{color:var(--ink)}
+[data-theme=dark] .receipt .kv .total{border-top-color:var(--line-2)}
+[data-theme=dark] .seg{background:var(--surface-2);border-color:var(--line-2)}
+[data-theme=dark] .seg label{color:var(--muted)}
+[data-theme=dark] .seg label:hover span{color:var(--ink)}
+
 /* account menu and appearance switch */
 [data-theme=dark] .me-menu{box-shadow:0 18px 40px -12px #000c,0 0 0 1px #00000040}
 [data-theme=dark] .me-menu>button:hover,[data-theme=dark] .me-menu>button:focus-visible{background:var(--surface-2)}
