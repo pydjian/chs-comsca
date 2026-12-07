@@ -599,6 +599,58 @@ await test('a duplicate with an unused login can be merged away', async () => {
   eq((await su(`select count(*)::int n from profiles where id=$1`, [U]))[0].n, 0);
 });
 
+console.log('\nAcknowledgement receipts (0028)');
+{
+  const mine = (await su(`select s.id, s.amount from savings_transactions s join profiles p on p.member_id = s.member_id where p.id = $1 and s.kind = 'contribution' and s.reversed_at is null order by s.created_at limit 2`, [MU]));
+  const theirs = (await su(`select s.id from savings_transactions s where s.member_id <> (select member_id from profiles where id = $1) and s.kind = 'contribution' limit 1`, [MU]))[0];
+  await test('staff issue a numbered receipt for a contribution', async () => {
+    const r = await rpc(T, 'rpc_receipt', 'contribution', mine[0].id);
+    if (!/^AR-\d{4}-\d{6}$/.test(r.no)) throw new Error('bad number ' + r.no);
+    if (!/^[0-9A-F]{6}$/.test(r.code)) throw new Error('bad code ' + r.code);
+    eq(Number(r.amount), Number(mine[0].amount)); eq(r.kind, 'contribution'); eq(r.void, false);
+    if (!r.member_name || !r.received_by) throw new Error('missing names');
+    if (typeof r.balance_after !== 'number' || r.balance_after < r.amount) throw new Error('balance after ' + r.balance_after);
+  });
+  await test('opening it again gives the same number and code; the next payment gets the next number', async () => {
+    const a = await rpc(T, 'rpc_receipt', 'contribution', mine[0].id), b = await rpc(A1, 'rpc_receipt', 'contribution', mine[0].id);
+    eq(a.no, b.no); eq(a.code, b.code);
+    if (mine[1]) { const c = await rpc(T, 'rpc_receipt', 'contribution', mine[1].id); const [y1, n1] = a.no.split('-').slice(1), [y2, n2] = c.no.split('-').slice(1);
+      if (y1 === y2) eq(Number(n2), Number(n1) + 1, 'consecutive:'); }
+    eq((await su(`select count(*)::int n from receipts where kind='contribution' and ref_id = $1`, [mine[0].id]))[0].n, 1);
+  });
+  await test('a member opens receipts for their own payments only', async () => {
+    const r = await rpc(MU, 'rpc_receipt', 'contribution', mine[0].id); eq(r.no.slice(0, 3), 'AR-');
+    if (theirs) await rejects(rpc(MU, 'rpc_receipt', 'contribution', theirs.id), /own payments/);
+    await rejects(rpc(NOBODY, 'rpc_receipt', 'contribution', mine[0].id), /signed in|denied/i);
+  });
+  await test('a loan payment receipt shows the split and the principal left', async () => {
+    const rp = (await su(`select id from repayments order by created_at limit 1`))[0]; if (!rp) return;
+    const r = await rpc(T, 'rpc_receipt', 'repayment', rp.id);
+    eq(Number(r.principal_paid) + Number(r.interest_paid) + Number(r.penalty_paid), Number(r.amount));
+    if (typeof r.principal_balance_after !== 'number' || r.principal_balance_after < 0) throw new Error('principal left ' + r.principal_balance_after);
+  });
+  await test('a reversed payment reads VOID', async () => {
+    const rv = (await su(`select id, reversal_reason from savings_transactions where reversed_at is not null limit 1`))[0]; if (!rv) return;
+    const r = await rpc(T, 'rpc_receipt', 'contribution', rv.id); eq(r.void, true);
+  });
+  await test('checking a receipt needs the number and its code, and is for officers only', async () => {
+    const r = await rpc(T, 'rpc_receipt', 'contribution', mine[0].id);
+    const ok = await rpc(T, 'rpc_check_receipt', r.no, r.code); eq(ok.valid, true); eq(Number(ok.amount), Number(r.amount));
+    eq((await rpc(T, 'rpc_check_receipt', r.no, 'ZZZZZZ')).valid, false);
+    eq((await rpc(T, 'rpc_check_receipt', 'AR-1999-000001', r.code)).valid, false);
+    await rejects(rpc(MU, 'rpc_check_receipt', r.no, r.code), /denied|permission|role|allowed/i);
+  });
+  await test('issuing is audited and nobody can write receipts directly', async () => {
+    if (!(await su(`select 1 from audit_log where action = 'receipt.issue' limit 1`)).length) throw new Error('no audit row');
+    await rejects(as(T, `insert into receipts(no, code, kind, ref_id, member_id, issued_by) select 'AR-2026-999999','AAAAAA','contribution', gen_random_uuid(), member_id, $1 from savings_transactions limit 1`, [T]), /permission denied/);
+    await rejects(as(MU, `select * from receipts`), /permission denied/);
+  });
+  await test('an unpaid dividend has no receipt', async () => {
+    const dv = (await su(`select id from dividends where paid_at is null limit 1`))[0]; if (!dv) return;
+    await rejects(rpc(T, 'rpc_receipt', 'dividend', dv.id), /not been paid/);
+  });
+}
+
 console.log('\nOperations improvements (0026)');
 await test('a duplicate whose login has been used is merged: records move, login switched off, entry kept as merged', async () => {
   const U = await uid(), K = await rpc(T, 'rpc_create_member', 'M-101', 'Real Person', null, null, null), D = await rpc(T, 'rpc_create_member', 'M-102', 'Real Person Dup', null, null, null);

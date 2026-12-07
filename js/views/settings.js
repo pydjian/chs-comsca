@@ -1,5 +1,6 @@
 /* Settings: Policy · Cycles & share-out · Users · Data & backup. Tabs are shown per capability. */
 
+import { receiptBtn } from '../receipt.js';
 import { buildXlsx } from '../xlsx.js';
 import { workbookSheets, WORKBOOK_STORES } from '../workbook.js';
 import { buildBackup, verifyBackup, recordBackup, lastBackup, backupAgeDays, STALE_DAYS } from '../backup.js';
@@ -173,7 +174,7 @@ async function cyclesTab({ pane, user, ctx }) {
       ${divs.map(d => { const m = memberOf.get(d.memberId); return `<tr><td class="lead" data-label="Member"><span class="cell-main">${esc(m?.name || '—')}</span> <span class="cell-sub">${esc(m?.memberNo || '')}</span></td>
         <td class="num" data-label="Average">${money(d.averageBalance)}</td><td class="num" data-label="Share">${(d.share / Math.max(1, divs.reduce((s, x) => s + x.share, 0)) * 100).toFixed(2)}%</td><td class="num" data-label="Dividend"><b>${money(d.share)}</b></td>
         <td data-label="Status">${d.paidAt ? `<span class="badge ok">Paid ${fmtDate(d.paidAt.slice(0, 10))}</span>` : '<span class="badge warn">Unpaid</span>'}</td>
-        <td class="acts nolabel">${d.paidAt ? '' : `<button class="btn sm" data-pay="${d.id}">Pay</button>`}</td></tr>`; }).join('')}</tbody>
+        <td class="acts nolabel">${d.paidAt ? receiptBtn('dividend', d.id) : `<button class="btn sm" data-pay="${d.id}">Pay</button>`}</td></tr>`; }).join('')}</tbody>
       <tfoot><tr><td>Total</td><td></td><td></td><td class="num">${money(divs.reduce((s, d) => s + d.share, 0))}</td><td colspan="2">${money(divs.filter(d => !d.paidAt).reduce((s, d) => s + d.share, 0))} unpaid</td></tr></tfoot></table></div>`
       : emptyState('That cycle produced no dividends (no net income or no savings).', { ic: 'gift' })}</div>` : ''}`;
 

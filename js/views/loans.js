@@ -2,6 +2,7 @@
    Tabs follow the stages so each officer lands on the work that is waiting for them.
    All state changes go through the domain functions (which enforce roles + dual control). */
 
+import { receiptBtn } from '../receipt.js';
 import { openShareUpdate } from '../shareupdate.js';
 import {
   esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, segmented, moneyField, parsePesos, centsToInput, toast, modal,
@@ -294,7 +295,7 @@ export async function renderLoans(mount, ctx) {
             return `<tr><td>${r.n}</td><td>${fmtDate(r.dueDate)}</td><td class="num">${money(r.principal)}</td><td class="num">${money(r.interest)}</td><td class="num">${money(r.total)}</td>
             <td>${projected ? '—' : paid ? '<span class="badge ok">Paid</span>' : late ? '<span class="badge danger">Overdue</span>' : (r.paidPrincipal + r.paidInterest > 0 ? '<span class="badge warn">Partial</span>' : '<span class="badge neutral">Upcoming</span>')}</td></tr>`; }).join('')}</tbody></table></div></div>
         ${reps.length ? `<div class="card flush"><div class="card-head"><h3>Payments received</h3></div><div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Date</th><th class="num">Paid</th><th class="num">Principal</th><th class="num">Interest</th><th class="num">Penalty</th><th></th></tr></thead><tbody>
-          ${reps.map(r => `<tr><td>${fmtDate(r.date)}</td><td class="num">${money(r.amount)}</td><td class="num">${money(r.principalPaid)}</td><td class="num">${money(r.interestPaid)}</td><td class="num">${r.penaltyPaid ? money(r.penaltyPaid) : '—'}</td><td>${canRelease && r.id === latestRep?.id ? `<button class="btn sm" data-revpay="${r.id}">Reverse</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`,
+          ${reps.map(r => `<tr><td>${fmtDate(r.date)}</td><td class="num">${money(r.amount)}</td><td class="num">${money(r.principalPaid)}</td><td class="num">${money(r.interestPaid)}</td><td class="num">${r.penaltyPaid ? money(r.penaltyPaid) : '—'}</td><td class="nowrap">${receiptBtn('repayment', r.id)}${canRelease && r.id === latestRep?.id ? ` <button class="btn sm" data-revpay="${r.id}">Reverse</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`,
       footer: `
         ${['pending', 'approved'].includes(loan.status) ? `<button class="btn" data-lform>${icon('file', 16)}Application form</button>` : ''}
         ${loan.status === 'pending' && canApprove ? `<button class="btn danger" data-reject>Reject</button><button class="btn primary" data-approve ${dual ? 'disabled title="A different officer must approve this loan"' : need2 && (!myOffice || mySigned) ? `disabled title="${mySigned ? 'You have already signed. Another officer must sign.' : 'You need an assigned office to sign.'}"` : ''}>${need2 ? (mySigned ? 'Signed' : `Sign as ${OFFICES[myOffice] || 'officer'}`) : 'Approve loan'}</button>` : ''}
@@ -413,7 +414,8 @@ export async function renderLoans(mount, ctx) {
     if (!ok || !rec) return;
     await modal({ title: 'Loan fully repaid 🎉', size: 'sm',
       body: `${alertBox('ok', 'The loan is now closed.')}<div class="receipt"><div class="hint">Collected</div><div class="big">${money(rec.amount)}</div>
-        <dl class="kv" style="margin-top:.7rem"><dt>Principal</dt><dd>${money(rec.principalPaid)}</dd><dt>Interest</dt><dd>${money(rec.interestPaid)}</dd>${rec.penaltyPaid ? `<dt>Penalty</dt><dd>${money(rec.penaltyPaid)}</dd>` : ''}<dt>Interest waived</dt><dd>${money(rec.waivedInterest)}</dd></dl></div>`,
+        <dl class="kv" style="margin-top:.7rem"><dt>Principal</dt><dd>${money(rec.principalPaid)}</dd><dt>Interest</dt><dd>${money(rec.interestPaid)}</dd>${rec.penaltyPaid ? `<dt>Penalty</dt><dd>${money(rec.penaltyPaid)}</dd>` : ''}<dt>Interest waived</dt><dd>${money(rec.waivedInterest)}</dd></dl></div>
+        <div style="margin-top:.7rem">${receiptBtn('repayment', rec.id, 'Acknowledgement receipt')}</div>`,
       actions: [{ label: 'Done', kind: 'primary' }] });
     await reload();
   }
@@ -453,7 +455,8 @@ export async function renderLoans(mount, ctx) {
       body: `${alertBox('ok', after.status === 'closed' ? 'The loan is now closed.' : 'Posted to the ledger.')}
         <div class="receipt"><div class="hint">Applied</div><div class="big">${money(rec.amount)}</div>
         <dl class="kv" style="margin-top:.7rem"><dt>Penalty</dt><dd>${money(rec.penaltyPaid)}</dd><dt>Interest</dt><dd>${money(rec.interestPaid)}</dd><dt>Principal</dt><dd>${money(rec.principalPaid)}</dd>
-        <dt class="total">Balance remaining</dt><dd class="total">${money(loanOutstanding(after))}</dd></dl></div>`,
+        <dt class="total">Balance remaining</dt><dd class="total">${money(loanOutstanding(after))}</dd></dl></div>
+        <div style="margin-top:.7rem">${receiptBtn('repayment', rec.id, 'Acknowledgement receipt')}</div>`,
       actions: [{ label: 'Done', kind: 'primary' }],
     });
     await reload();

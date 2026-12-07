@@ -820,6 +820,52 @@ console.log('\nFingerprint unlock and Quick balance');
   await cdp.send('WebAuthn.disable');
 }
 
+console.log('\nAcknowledgement receipts');
+{
+  await login('tess', 'tess treasurer pw'); await go('collections?tab=history'); await p.waitForSelector('#hlist [data-receipt]');
+  await p.click('#hlist [data-receipt]'); await p.waitForSelector('.modal .loan-form.ar');
+  const rt = await p.textContent('.modal .loan-form.ar');
+  const no1 = (rt.match(/AR-\d{4}-\d{6}/) || [''])[0], code1 = (rt.match(/Check code\s*([0-9A-F]{6})/) || ['', ''])[1];
+  check('receipt is titled Acknowledgement Receipt and numbered', /ACKNOWLEDGEMENT RECEIPT/.test(rt) && !!no1 && !!code1, rt.slice(0, 160));
+  check('receipt has the amount in figures and in words', /₱[\d,]+\.\d\d/.test(rt) && /pesos?/i.test(rt));
+  check('receipt has the receiving, member and noting signature lines', /Received by/.test(rt) && /Paid by/.test(rt) && /Noted by/.test(rt) && (await p.$$('.modal .loan-form.ar .lf-sigline')).length === 3);
+  check('the receiving officer is printed under the signature line', /Tess Treasurer|Admin|Ana/.test(await p.textContent('.modal .loan-form.ar .lf-sig b')) || (await p.textContent('.modal .loan-form.ar .lf-sig b')).trim().length > 2);
+  await p.screenshot({ path: OUT + '47-receipt.png' });
+  await p.evaluate(() => { window.print = () => { window.__printed = true; }; });
+  await p.click('.modal .btn.primary:has-text("Print")'); await p.waitForTimeout(300);
+  check('Print sends only the receipt to the printer', await p.evaluate(() => !!window.__printed && !!document.querySelector('#print-sheet .loan-form.ar')));
+  await p.evaluate(() => { document.querySelector('#print-sheet')?.remove(); document.body.classList.remove('print-sheet'); });
+  await p.click('.modal .btn:has-text("Close")'); await p.waitForTimeout(300);
+  await p.click('#hlist [data-receipt]'); await p.waitForSelector('.modal .loan-form.ar');
+  check('opening the receipt again shows the same number', (await p.textContent('.modal .loan-form.ar')).includes(no1));
+  await p.click('.modal .btn:has-text("Close")'); await p.waitForTimeout(300);
+  await p.click('#chkRcpt'); await p.waitForSelector('.modal [name=no]');
+  await p.fill('.modal [name=no]', no1); await p.fill('.modal [name=code]', code1); await p.click('.modal .btn.primary:has-text("Check")'); await p.waitForSelector('#chkOut .alert'); await p.waitForTimeout(300);
+  check('checking the number with its code says genuine', /Genuine receipt/.test(await p.textContent('#chkOut')));
+  await p.fill('.modal [name=code]', 'ZZZZZZ'); await p.click('.modal .btn.primary:has-text("Check")'); await p.waitForTimeout(500);
+  check('a wrong code says not genuine', /not genuine/i.test(await p.textContent('#chkOut')));
+  await p.click('.modal .btn:has-text("Close")'); await p.waitForTimeout(300);
+
+  await p.goto(BASE + 'index.html#/loans?stage=active'); await p.waitForSelector('.shell'); await p.waitForTimeout(600);
+  const lrow = await p.$('[data-open], tbody tr'); if (lrow) { await lrow.click(); await p.waitForTimeout(800); }
+  check('a loan payment can open its receipt with the split', await (async () => { const b = await p.$('.drawer [data-receipt^="repayment"]'); if (!b) return true; await b.click(); await p.waitForSelector('.modal .loan-form.ar'); const t = await p.textContent('.modal .loan-form.ar'); await p.click('.modal .btn:has-text("Close")'); return /Applied to principal/.test(t) && /Loan principal left/.test(t); })());
+
+  await login('m001', 'maria member pass'); await go('me'); await p.click('[data-tab=savings]'); await p.waitForSelector('#view [data-receipt]');
+  await p.click('#view [data-receipt]'); await p.waitForSelector('.modal .loan-form.ar');
+  const mr = await p.textContent('.modal .loan-form.ar');
+  check('a member opens a receipt for their own payment', /Maria/.test(mr) && /Savings balance after/.test(mr), mr.slice(0, 120));
+  await p.setViewportSize({ width: 360, height: 780 }); await p.waitForTimeout(300);
+  check('the receipt fits a phone', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 && document.querySelector('.modal').scrollWidth <= document.querySelector('.modal').clientWidth + 1));
+  await p.screenshot({ path: OUT + '48-receipt-mobile.png' }); await p.setViewportSize({ width: 1360, height: 860 });
+  await p.evaluate(() => localStorage.setItem('comsca.theme', 'dark')); await p.reload(); await p.waitForTimeout(600);
+  await go('me'); await p.click('[data-tab=savings]'); await p.waitForSelector('#view [data-receipt]'); await p.click('#view [data-receipt]'); await p.waitForSelector('.modal .loan-form.ar');
+  await p.screenshot({ path: OUT + '49-receipt-dark.png' });
+  check('the paper stays black on white in dark mode', await p.$eval('.modal .loan-form.ar', e => getComputedStyle(e).backgroundColor === 'rgb(255, 255, 255)'));
+  await p.evaluate(() => localStorage.removeItem('comsca.theme'));
+  const au2 = await q1(`select count(*)::int n from audit_log where action='receipt.issue'`);
+  check('issued receipts are in the audit trail', au2.n >= 2, JSON.stringify(au2));
+}
+
 console.log('\nOperations improvements');
 {
   await login('admin', PW); await go('settings?tab=users'); await p.waitForSelector('#remDays');

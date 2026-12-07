@@ -2,6 +2,7 @@
    Kept apart from savings and never lent out. Spending needs a majority of ALL active members (an officer records the vote result).
    At the end of a cycle the administrator may share the fund out in proportion to what each member paid in. All posting goes through domain.js. */
 
+import { receiptBtn } from '../receipt.js';
 import {
   esc, money, icon, pageHeader, kpi, tabsHtml, bindTabs, segmented, moneyField, parsePesos, centsToInput, toast, modal,
   memberPicker, badgeForStatus, emptyState, alertBox, fmtDate,
@@ -99,7 +100,7 @@ export async function renderSocial(mount, ctx) {
         <td class="num" data-label="Amount">${money(c.amount)}</td>
         <td data-label="Paid by">${c.method === 'cash' ? 'Cash' : esc(c.channel || 'Digital')}${c.ref ? `<div class="cell-sub">Ref ${esc(c.ref)}</div>` : ''}</td>
         <td data-label="Note">${esc(c.note) || '—'}</td>
-        <td class="acts nolabel">${manage && cycle && c.cycleId === cycle.id ? `<button class="btn sm outline-danger" data-rev="${c.id}">Reverse</button>` : ''}</td></tr>`).join('')}
+        <td class="acts nolabel">${manage ? receiptBtn('social', c.id) : ''}${manage && cycle && c.cycleId === cycle.id ? ` <button class="btn sm outline-danger" data-rev="${c.id}">Reverse</button>` : ''}</td></tr>`).join('')}
       </tbody></table></div></div>${rows.length >= 200 ? '<p class="hint">Showing the latest 200.</p>' : ''}`;
     pane.querySelectorAll('[data-rev]').forEach(b => b.addEventListener('click', () => reverseFlow(contribs.find(c => c.id === b.dataset.rev))));
   }

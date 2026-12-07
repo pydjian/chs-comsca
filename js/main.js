@@ -17,6 +17,7 @@ import { openChangePassword } from './views/account.js';
 import { applyTheme, themeControl, bindThemeControl } from './theme.js';
 import { renderAssembly } from './views/assembly.js';
 import { openTwoStep } from './views/twostep.js';
+import './receipt.js';
 import { bioSupported, bioSupportedNow, bioEnabled, enableBio, disableBio, showLock, hideLock, watchBackground } from './biometric.js';
 import { renderSocial } from './views/social.js';
 import { renderMembers } from './views/members.js';

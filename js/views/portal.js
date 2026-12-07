@@ -1,6 +1,7 @@
 /* Member self-service: a member sees ONLY their own record. Scoped by the signed-in
    user's memberId; nothing here reads another member's data. */
 
+import { receiptBtn } from '../receipt.js';
 import { openStatement } from '../statement.js';
 import { openCycleSoa } from '../cyclesoa.js';
 import { openLoanForm } from '../loanform.js';
@@ -54,13 +55,13 @@ export async function renderPortal(mount, ctx) {
   const ledgerRows = [...stmt.ledger].reverse();
   const savingsTable = ledgerRows.length ? `
     <div class="tbl-wrap"><table class="rtable">
-      <thead><tr><th>Date</th><th>Type</th><th>Method</th><th class="num">Amount</th><th class="num">Balance</th></tr></thead>
+      <thead><tr><th>Date</th><th>Type</th><th>Method</th><th class="num">Amount</th><th class="num">Balance</th><th></th></tr></thead>
       <tbody>${ledgerRows.map(t => `<tr>
         <td data-label="Date" class="lead">${fmtDate(t.date)}</td>
         <td data-label="Type">${badgeForStatus(t.type)}</td>
         <td data-label="Method">${esc(t.method === 'cash' ? 'Cash' : (t.channel || 'Digital'))}${t.ref ? ` <span class="hint">· ${esc(t.ref)}</span>` : ''}</td>
         <td data-label="Amount" class="num ${t.type === 'withdrawal' ? 'neg' : ''}">${t.type === 'withdrawal' ? '−' : ''}${money(t.amount)}</td>
-        <td data-label="Balance" class="num">${money(t.balance)}</td></tr>`).join('')}</tbody></table></div>`
+        <td data-label="Balance" class="num">${money(t.balance)}</td><td class="nolabel">${receiptBtn(t.type, t.id)}</td></tr>`).join('')}</tbody></table></div>`
     : emptyState('Your contributions will show up here after your first meeting.', { title: 'No savings recorded yet', ic: 'wallet' });
 
   const loanCards = loans.length ? loans.map(l => {
@@ -122,10 +123,10 @@ export async function renderPortal(mount, ctx) {
         <button class="btn sm" data-csv>${icon('download', 15)}CSV</button></div>${savingsTable}</div>
       ${divs.length ? `<div class="card flush"><div class="card-head"><h3>Dividends</h3></div><div class="tbl-wrap"><table class="rtable"><thead><tr><th>For</th><th class="num">Average balance</th><th class="num">Dividend</th><th>Status</th></tr></thead><tbody>
         ${divs.map(d => `<tr><td data-label="Cycle share" class="lead">Cycle share-out</td><td data-label="Average balance" class="num">${money(d.averageBalance)}</td><td data-label="Dividend" class="num">${money(d.share)}</td>
-        <td data-label="Status">${d.paidAt ? `<span class="badge ok">Paid ${fmtDate(d.paidAt.slice(0, 10))}</span>` : '<span class="badge warn">Awaiting payout</span>'}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`,
+        <td data-label="Status">${d.paidAt ? `<span class="badge ok">Paid ${fmtDate(d.paidAt.slice(0, 10))}</span> ${receiptBtn('dividend', d.id)}` : '<span class="badge warn">Awaiting payout</span>'}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`,
     loans: `<div class="stack">${loanCards}</div>
-      ${repayments.length ? `<div class="card flush"><div class="card-head"><h3>Repayments</h3></div><div class="tbl-wrap"><table class="rtable"><thead><tr><th>Date</th><th class="num">Paid</th><th class="num">Principal</th><th class="num">Interest</th><th class="num">Penalty</th></tr></thead><tbody>
-        ${repayments.map(r => `<tr><td data-label="Date" class="lead">${fmtDate(r.date)}</td><td data-label="Paid" class="num">${money(r.amount)}</td><td data-label="Principal" class="num">${money(r.principalPaid)}</td><td data-label="Interest" class="num">${money(r.interestPaid)}</td><td data-label="Penalty" class="num">${r.penaltyPaid ? money(r.penaltyPaid) : '—'}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`,
+      ${repayments.length ? `<div class="card flush"><div class="card-head"><h3>Repayments</h3></div><div class="tbl-wrap"><table class="rtable"><thead><tr><th>Date</th><th class="num">Paid</th><th class="num">Principal</th><th class="num">Interest</th><th class="num">Penalty</th><th></th></tr></thead><tbody>
+        ${repayments.map(r => `<tr><td data-label="Date" class="lead">${fmtDate(r.date)}</td><td data-label="Paid" class="num">${money(r.amount)}</td><td data-label="Principal" class="num">${money(r.principalPaid)}</td><td data-label="Interest" class="num">${money(r.interestPaid)}</td><td data-label="Penalty" class="num">${r.penaltyPaid ? money(r.penaltyPaid) : '—'}</td><td class="nolabel">${receiptBtn('repayment', r.id)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`,
     social: !soc ? alertBox('info', 'The Social Fund is not available yet. Please check back soon.') : `
       <section class="grid g4" aria-label="Social Fund">
         ${kpi({ label: 'Fund balance', value: money(soc.fund), sub: 'Held for all members · never lent out', ic: 'gift' })}
@@ -139,9 +140,9 @@ export async function renderPortal(mount, ctx) {
           <li>It is used for emergencies and shared needs, such as donations. Each use needs the approval of a <b>majority of all members</b>.</li>
           <li>At the end of a cycle the members may share it out, in proportion to what each person paid in. Otherwise it carries over to the next cycle.</li></ul></div>
       <div class="card flush"><div class="card-head"><h3>What I have paid</h3></div>${soc.contributions.length ? `<div class="tbl-wrap"><table class="rtable">
-        <thead><tr><th>Date</th><th>Paid by</th><th class="num">Amount</th></tr></thead><tbody>${soc.contributions.map(c => `<tr>
+        <thead><tr><th>Date</th><th>Paid by</th><th class="num">Amount</th><th></th></tr></thead><tbody>${soc.contributions.map(c => `<tr>
           <td data-label="Date" class="lead">${fmtDate(c.date)}</td><td data-label="Paid by">${esc(c.method === 'cash' ? 'Cash' : (c.channel || 'Digital'))}${c.ref ? ` <span class="hint">· ${esc(c.ref)}</span>` : ''}</td>
-          <td data-label="Amount" class="num">${money(c.amount)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('Your Social Fund contributions will show up here.', { ic: 'gift' })}</div>
+          <td data-label="Amount" class="num">${money(c.amount)}</td><td class="nolabel">${receiptBtn('social', c.id)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('Your Social Fund contributions will show up here.', { ic: 'gift' })}</div>
       <div class="card flush"><div class="card-head"><h3>Where the fund was used</h3></div>${soc.spent.length ? `<div class="tbl-wrap"><table class="rtable">
         <thead><tr><th>Date</th><th>What for</th><th class="num">Amount</th></tr></thead><tbody>${soc.spent.map(r => `<tr>
           <td data-label="Date" class="lead">${fmtDate(String(r.paidAt).slice(0, 10))}</td><td data-label="What for">${esc(r.purpose)} <span class="hint">· ${r.kind === 'donation' ? 'Donation' : 'Expense'}</span></td>

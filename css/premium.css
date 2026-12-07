@@ -599,3 +599,12 @@ table.yr tr.yr-total td{font-weight:700;border-top:1.5px solid #111;border-botto
 .bio-offer{display:flex;gap:.8rem;align-items:center;flex-wrap:wrap;border:1px solid var(--line,#e3e8e2);border-left:4px solid var(--gold,#c9a24b);border-radius:12px;padding:.75rem .9rem;background:var(--surface-2,#fafbf9)}
 .bio-offer .bo-t{flex:1 1 14rem;min-width:0}
 @media (max-width:420px){.qb-val{font-size:1.25rem}}
+
+/* ---- Acknowledgement receipt ---- */
+.loan-form.ar{position:relative;overflow:hidden}
+.loan-form.ar .lf-sigs{margin-top:2.2rem}
+.loan-form.ar .lf-sub{font-size:.7rem;color:#555}
+.loan-form.ar footer b{letter-spacing:.12em;font-family:ui-monospace,Consolas,monospace}
+.loan-form.is-void>*:not(.ar-void){opacity:.55}
+.ar-void{position:absolute;inset:0;display:grid;place-items:center;font-size:6rem;font-weight:800;letter-spacing:.2em;color:#b4231833;transform:rotate(-24deg);pointer-events:none;z-index:1}
+@media print{.loan-form.ar .lf-sigs{margin-top:2.6rem}.ar-void{color:#b4231844}}

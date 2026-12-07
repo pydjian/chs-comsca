@@ -7,6 +7,7 @@ import {
   confirmDialog, memberPicker, badgeForStatus, emptyState, paginate, pageSize, pagerHtml, bindPager, debounce, fmtDate,
   alertBox, toCSV, download, pesosPlain, kpi, printPage,
 } from '../ui.js';
+import { receiptBtn, openCheckReceipt } from '../receipt.js';
 import { getPolicy, activeCycle, listMembers, listSavings, recordContribution, recordWithdrawal, listSocialContributions, recordSocialContribution } from '../domain.js';
 import { today } from '../ledger.js';
 import { uid, all } from '../db.js';
@@ -65,10 +66,11 @@ export async function renderCollections(mount, ctx) {
   ];
 
   mount.innerHTML = `
-    ${pageHeader({ title: 'Collections', subtitle: cycle ? `${esc(cycle.name)} · record what members hand in, one meeting at a time` : 'No active cycle', actions: can('tx.post') ? `<button class="btn" id="shareUpd">${icon('send', 16)}Share update</button>` : '' })}
+    ${pageHeader({ title: 'Collections', subtitle: cycle ? `${esc(cycle.name)} · record what members hand in, one meeting at a time` : 'No active cycle', actions: can('tx.post') ? `<button class="btn" id="shareUpd">${icon('send', 16)}Share update</button><button class="btn" id="chkRcpt">${icon('shield', 16)}Check a receipt</button>` : '' })}
     ${cycle ? '' : alertBox('warn', '<b>No active savings cycle.</b> Contributions can’t be recorded until an administrator opens one. You can still browse history.')}
     ${tabsHtml(cycle ? tabs : tabs.filter(t => t.id === 'history' || t.id === 'expenses'), state.tab)}
     <div id="pane" class="stack"></div>`;
+  mount.querySelector('#chkRcpt')?.addEventListener('click', openCheckReceipt);
   mount.querySelector('#shareUpd')?.addEventListener('click', async () => { try { await openShareUpdate('collections'); } catch (e) { toast(e.message, 'error'); } });
   bindTabs(mount, id => { state.tab = id; renderCollections(mount, ctx); });
   const pane = mount.querySelector('#pane');
@@ -486,10 +488,9 @@ function showReceipt(pane, { doc, member, before, onAgain }) {
         <dl class="kv" style="margin-top:.8rem"><dt>Date</dt><dd>${fmtDate(doc.date)}</dd>
           <dt>Method</dt><dd>${doc.method === 'cash' ? 'Cash' : esc(doc.channel || 'Digital')}${doc.ref ? ' · ' + esc(doc.ref) : ''}</dd>
           <dt>Savings before</dt><dd>${money(before)}</dd><dt class="total">Savings after</dt><dd class="total">${money(before + (w ? -doc.amount : doc.amount))}</dd>
-          <dt>Receipt no.</dt><dd><code>${esc(doc.id.slice(0, 8).toUpperCase())}</code></dd></dl></div>
-      <div class="row" style="justify-content:flex-end"><button class="btn" id="rcPrint">${icon('printer', 16)}Print</button><button class="btn primary" id="rcAgain">Record another</button></div>
+</dl></div>
+      <div class="row" style="justify-content:flex-end">${receiptBtn(doc.type, doc.id, 'Acknowledgement receipt')}<button class="btn primary" id="rcAgain">Record another</button></div>
     </div>`;
-  pane.querySelector('#rcPrint').addEventListener('click', () => printPage(pane.querySelector('.receipt')));
   pane.querySelector('#rcAgain').addEventListener('click', onAgain);
 }
 
@@ -588,7 +589,7 @@ function paintHistory(pane, { savings, memberOf, cycle, ctx, mount }) {
         <td data-label="Method">${esc(r.method === 'cash' ? 'Cash' : (r.channel || 'Digital'))}</td>
         <td class="hide-m">${esc(r.ref || r.note || '—')}</td>
         <td class="num ${r.type === 'withdrawal' ? 'neg' : ''}" data-label="Amount">${r.type === 'withdrawal' ? '−' : ''}${money(r.amount)}</td>
-        <td>${cycle && can('tx.post') ? `<button class="btn sm" data-rev="${r.id}">Reverse</button>` : ''}</td></tr>`; }).join('')}</tbody>
+        <td class="nowrap">${receiptBtn(r.type, r.id)}${cycle && can('tx.post') ? ` <button class="btn sm" data-rev="${r.id}">Reverse</button>` : ''}</td></tr>`; }).join('')}</tbody>
       <tfoot><tr><td colspan="5" class="hide-m">Net of ${list.length} record${list.length > 1 ? 's' : ''}</td><td class="num">${money(net)}</td><td></td></tr></tfoot></table></div>${pagerHtml(p)}`
       : emptyState(savings.length ? 'No transactions match these filters.' : 'No transactions recorded in this cycle yet.', { title: 'Nothing to show', ic: 'history' });
     bindPager(pane, n => { H.page = n; paint(); });
