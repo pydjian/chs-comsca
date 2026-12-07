@@ -18,10 +18,10 @@ export async function openMemberCleanup(m) {
     title: 'Fix a member entry', size: 'sm', subtitle: `${esc(m.name)} (${esc(m.memberNo)})`,
     body: `<label>What happened?
         <select name="mode"><option value="remove">This was entered by mistake. Remove it.</option><option value="merge">This is a duplicate of another member. Merge it.</option></select></label>
-      <div data-mode="remove">${alertBox('info', 'Only possible when the member has no records at all and their login has never been used. The login is removed with the entry. Otherwise, deactivate them instead.')}</div>
+      <div data-mode="remove">${alertBox('info', 'Only possible when the member has no records at all and their login has never been used. The login is removed with the entry. Otherwise, merge it into the real member or deactivate them.')}</div>
       <div data-mode="merge" hidden>
         <label>Real member to keep<select name="keep">${others.map(o => `<option value="${o.id}">${esc(o.name)} (${esc(o.memberNo)})</option>`).join('')}</select></label>
-        ${alertBox('info', 'Moves this entry’s savings, Social Fund contributions and requests onto the member you keep, then removes this entry. Its login is removed too if it has never been used. Not possible if it has loan payments, an active loan, a dividend or share-out, votes or a used login. Deactivate it instead.')}</div>
+        ${alertBox('info', 'Moves this entry’s savings, Social Fund contributions and requests onto the member you keep. A login that was never used is removed with the entry. A login that has been used is switched off and the entry stays on file, marked as merged, so past records keep their history. Not possible if it has loan payments, an active loan, a dividend or share-out, or votes. Deactivate it instead.')}</div>
       <label><span data-lbl="remove">Type the member’s full name to confirm</span><span data-lbl="merge" hidden>Type this entry’s member number (${esc(m.memberNo)}) to confirm</span>
         <input name="confirm" autocomplete="off" required></label>
       <p class="hint">This can’t be undone. It is recorded in the audit trail.</p>`,
@@ -35,8 +35,8 @@ export async function openMemberCleanup(m) {
       else {
         if (!f.keep.value) throw new Error('There is no other member to merge into.');
         const moved = await mergeMember(m.id, f.keep.value, f.confirm.value);
-        const parts = Object.entries(moved).map(([k, n]) => `${n} ${WHAT[k] || k}`);
-        toast(`Merged. ${parts.length ? 'Moved ' + parts.join(', ') + '.' : 'Nothing needed moving.'}`, 'success');
+        const parts = Object.entries(moved).filter(([k, n]) => !k.startsWith('_') && n).map(([k, n]) => `${n} ${WHAT[k] || k}`);
+        toast(`Merged. ${parts.length ? 'Moved ' + parts.join(', ') + '.' : 'Nothing needed moving.'}${moved._login === 'retired' ? ' Its login was switched off and the entry kept as merged.' : ''}`, 'success');
       }
       done = true; return true;
     } }],

@@ -1,11 +1,13 @@
 /* Settings: Policy · Cycles & share-out · Users · Data & backup. Tabs are shown per capability. */
 
+import { buildXlsx } from '../xlsx.js';
+import { workbookSheets, WORKBOOK_STORES } from '../workbook.js';
 import { buildBackup, verifyBackup, recordBackup, lastBackup, backupAgeDays, STALE_DAYS } from '../backup.js';
 import {
   esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, moneyField, parsePesos, toast, modal, confirmDialog,
   badgeForStatus, emptyState, alertBox, fmtDate, fmtDateTime, daysBetween, download, toCSV, pesosPlain,
 } from '../ui.js';
-import { session, can, createUser, listUsers, resetPassword, resetUserMfa, setUserStatus, ROLES, CAPS } from '../auth.js';
+import { setRememberLimitDays, session, can, createUser, listUsers, resetPassword, resetUserMfa, setUserStatus, ROLES, CAPS } from '../auth.js';
 import { all, invalidate } from '../db.js';
 import { rpc, selectAll } from '../supa.js';
 import {
@@ -279,6 +281,25 @@ async function cyclesTab({ pane, user, ctx }) {
 
 /* ====================================================================== Users */
 /* ====================================================================== Transparency alerts */
+/** Which members can actually receive push alerts, and what happened to their last reminder. "Sent" means the push service accepted it; it is not proof the person read it. */
+async function loadCoverage(pane) {
+  const box = pane.querySelector('#covCard'); if (!box) return;
+  const head = '<h3 style="margin:0">Who gets alerts</h3>';
+  try {
+    const r = await rpc('rpc_alert_coverage'); const list = r?.members || [];
+    const on = list.filter(m => m.devices > 0), off = list.filter(m => !m.devices);
+    const status = m => !m.last_queued ? '<span class="hint">No reminder yet</span>' : m.last_sent ? `<span class="badge ok">Sent</span> <span class="hint">${esc(fmtDateTime(m.last_sent))}</span>` : (m.last_attempts >= 5 ? '<span class="badge warn">Could not send</span>' : '<span class="badge neutral">Waiting</span>');
+    box.innerHTML = `${head}
+      <p class="hint" style="margin:0"><b>${on.length}</b> of ${list.length} members with a login have alerts turned on for at least one device.${r?.configured ? '' : ' Push is not set up yet (see below), so nobody can receive alerts until it is.'}</p>
+      ${list.length ? `<details ${off.length ? 'open' : ''}><summary>${off.length} without alerts · ${on.length} with alerts</summary>
+        <div class="tbl-wrap" style="max-height:22rem"><table class="rtable"><thead><tr><th>Member</th><th>Alerts</th><th>Last reminder</th></tr></thead><tbody>
+        ${[...off, ...on].map(m => `<tr><td class="lead" data-label="Member"><span class="cell-main">${esc(m.name)}</span> <span class="cell-sub">${esc(m.member_no)}</span></td>
+          <td data-label="Alerts">${m.devices ? `<span class="badge ok">On · ${m.devices} device${m.devices === 1 ? '' : 's'}</span>` : '<span class="badge warn">Not enabled</span>'}</td>
+          <td data-label="Last reminder">${status(m)}</td></tr>`).join('')}</tbody></table></div></details>` : '<p class="hint">No member has a login yet.</p>'}
+      <p class="hint" style="margin:0">“Sent” means the phone’s push service accepted the message. It does not prove the member read it. Members listed as not enabled can turn alerts on from the bell on their device.</p>`;
+  } catch (e) { box.innerHTML = `${head}${/function|schema|0026/i.test(e.message) ? alertBox('warn', 'Run migration <b>0026_ops_improvements.sql</b> to see this list.') : `<p class="hint">${esc(e.message)}</p>`}`; }
+}
+
 async function alertsTab({ pane }) {
   const row = (await selectAll('org_settings').catch(() => [])).find(r => r.key === 'transparency_alerts');
   const on = row?.value === true;
@@ -302,6 +323,7 @@ async function alertsTab({ pane }) {
       <li>Voided (reversed) transactions are not announced. Withdrawals and social-fund entries are not included.</li>
       <li>Alerts show in the bell for everyone. To also get a notice on a phone or computer, each person turns on <b>Device alerts</b> from the bell on that device. They arrive while the app is open or installed and running; a closed app is not woken up.</li>
       <li>Turning this on or off is recorded in the audit trail.</li></ul></div>
+    <div class="card stack" id="covCard"><h3 style="margin:0">Who gets alerts</h3><div class="hint">Checking…</div></div>
     <div class="card stack" id="pushCard"><h3 style="margin:0">Alerts when the app is closed (push)</h3>
       <p class="hint" style="margin:0">With this set up, a phone or computer is alerted for each posted transaction even when CoMSCA is closed. Each person still opts in on their own device from the bell.</p>
       <div id="pushStatus" class="hint">Checking…</div>
@@ -314,6 +336,7 @@ async function alertsTab({ pane }) {
         <li>Supabase Dashboard → Integrations → Cron → new job, every minute, type <b>Supabase Edge Function</b> → <code>push-notify</code>, with the header <code>x-push-secret</code> set to the same PUSH_SECRET.</li>
         <li>Paste the <b>public</b> key above and save. Then ask members to open the bell and turn on Device alerts once.</li></ol></details></div>`;
   loadPushStatus(pane);
+  loadCoverage(pane);
   pane.querySelector('#remForm')?.addEventListener('submit', async e => {
     e.preventDefault(); const f = e.target, btn = f.querySelector('button'); btn.disabled = true;
     try { await rpc('rpc_set_reminders', { p_on: f.on.checked, p_days: Number(f.days.value) }); invalidate(); toast('Reminder settings saved.', 'success'); }
@@ -366,8 +389,18 @@ async function usersTab({ pane, user, ctx }) {
         ${u.id !== user.id ? `<button class="btn sm" data-mfa="${u.id}" title="Remove their authenticator so they can set it up again">Reset 2-step</button>` : ''}
         ${u.id !== user.id ? `<button class="btn sm ${u.status === 'active' ? 'outline-danger' : ''}" data-st="${u.id}">${u.status === 'active' ? 'Deactivate' : 'Activate'}</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div></div>
     <div class="card"><div class="card-head"><h3>Council offices</h3></div><p class="hint">Assign the Chairman, Record-keeper and Treasurer to their accounts. A loan of ${money(policyThreshold)} or more then needs the signatures of two different officers. One person holds each office. Until at least two offices are filled, the usual rule applies: someone other than the preparer approves.</p></div>
+    <div class="card"><div class="card-head"><h3>Remembered devices</h3></div>
+      <p class="hint" style="margin-bottom:.7rem">Devices set to “Keep me signed in” stay signed in. Choose how long, counted from the last password sign-in, before they must sign in again. This protects accounts on lost or shared phones.</p>
+      <label style="max-width:20rem">Sign out remembered devices after<select id="remDays" ${user.role === 'admin' ? '' : 'disabled'}>${[[0, 'Never (no limit)'], [7, '7 days'], [14, '14 days'], [30, '30 days'], [60, '60 days'], [90, '90 days'], [180, '180 days']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+      ${user.role === 'admin' ? '' : '<p class="hint">Only an administrator can change this.</p>'}</div>
     <div class="card"><div class="card-head"><h3>What each role can do</h3></div><div class="grid g4">${Object.keys(ROLES).map(r => `<div class="card tint"><b>${esc(ROLES[r])}</b><p class="hint" style="margin-top:.3rem">${ROLE_INFO[r]}</p></div>`).join('')}</div></div>`;
 
+  const remSel = pane.querySelector('#remDays');
+  selectAll('org_settings').then(rows => { const v = Number(rows.find(r => r.key === 'remember_days')?.value) || 0; remSel.value = String([0, 7, 14, 30, 60, 90, 180].includes(v) ? v : 0); if (![0, 7, 14, 30, 60, 90, 180].includes(v)) remSel.insertAdjacentHTML('beforeend', `<option value="${v}" selected>${v} days</option>`); }).catch(() => {});
+  remSel.addEventListener('change', async () => {
+    try { const d = Number(remSel.value); await rpc('rpc_set_remember_days', { p_days: d }); setRememberLimitDays(d); toast(d ? `Remembered devices will sign out after ${d} days.` : 'Remembered devices will stay signed in.', 'success'); }
+    catch (e) { toast(e.message, 'error'); }
+  });
   pane.querySelector('#addUser').addEventListener('click', async () => {
     const ok = await modal({
       title: 'Add user', size: 'lg',
@@ -418,6 +451,9 @@ async function dataTab({ pane, user, ctx }) {
     <div class="card stack"><div class="card-head"><h3>Backup</h3><span class="badge ${backupAgeDays() === null || backupAgeDays() > STALE_DAYS ? 'warn' : 'ok'}" id="bkAge">${backupAgeDays() === null ? 'No backup yet on this device' : `Last: ${fmtDate(lastBackup().slice(0, 10))}`}</span></div>
       <p class="hint">A complete, sealed copy of all records. It carries a checksum so you can prove later that it is intact. It contains personal data of members: store it securely and share it only with people who should see it. Back up before closing a cycle and at least monthly.</p>
       <div class="row"><button class="btn primary" id="plain">${icon('download', 16)}Download backup</button></div></div>
+    <div class="card stack"><div class="card-head"><h3>Excel workbook (all records)</h3></div>
+      <p class="hint">One spreadsheet file with a sheet each for members, savings, loans, loan payments, the Social Fund, expenses, dividends, cycles, the ledger and the audit trail. Easy to read and to keep as a second copy. It cannot be restored into the app, so use the backup above for that. It contains personal data: store it securely.</p>
+      <div class="row"><button class="btn primary" id="xlsxBtn">${icon('download', 16)}Download Excel workbook</button></div></div>
     <div class="card stack"><div class="card-head"><h3>Check a backup file</h3></div>
       <p class="hint">Choose a backup you saved earlier. This runs on your device only: nothing is uploaded and nothing in the live records changes.</p>
       <input type="file" id="bkFile" accept=".json,application/json"><div id="bkOut"></div></div>
@@ -441,10 +477,27 @@ async function dataTab({ pane, user, ctx }) {
       const data = {}; for (const st of STORES) data[st] = await all(st);
       const b = await buildBackup(data);
       download(`comsca-backup-${today()}.json`, JSON.stringify(b), 'application/json');
+      rpc('rpc_log_backup', { p_kind: 'json', p_detail: b.manifest.counts }).catch(() => {});
       recordBackup(); pane.querySelector('#bkAge').className = 'badge ok'; pane.querySelector('#bkAge').textContent = `Last: ${fmtDate(today())}`;
       toast(`Backup saved: ${Object.values(b.manifest.counts).reduce((a, c) => a + c, 0)} records, checksum ${b.manifest.checksum.slice(0, 8)}…`, 'success');
     } catch (ex) { toast(ex.message, 'error'); }
     btn.disabled = false;
+  });
+  pane.querySelector('#xlsxBtn').addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    if (!await confirmDialog('Anyone with this file can read all member and financial records.', { title: 'Download Excel workbook?', danger: true, confirmLabel: 'Download' })) return;
+    btn.disabled = true; const old = btn.innerHTML; btn.innerHTML = '<span class="spinner"></span>Preparing…';
+    try {
+      invalidate();
+      const data = {}; for (const st of WORKBOOK_STORES) data[st] = await all(st);
+      const sheets = workbookSheets(data, { by: user.name });
+      const bytes = buildXlsx(sheets);
+      download(`comsca-records-${today()}.xlsx`, new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const counts = Object.fromEntries(WORKBOOK_STORES.map(k => [k, data[k].length]));
+      await rpc('rpc_log_backup', { p_kind: 'excel', p_detail: counts }).catch(() => {});
+      toast(`Workbook saved: ${sheets.length - 1} sheets, ${Object.values(counts).reduce((a, c) => a + c, 0)} records.`, 'success');
+    } catch (ex) { toast(ex.message, 'error'); }
+    btn.disabled = false; btn.innerHTML = old;
   });
   pane.querySelector('#bkFile').addEventListener('change', async e => {
     const f = e.target.files[0]; if (!f) return; const out = pane.querySelector('#bkOut');

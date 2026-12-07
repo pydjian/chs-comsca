@@ -1,6 +1,6 @@
 /* Identity via Supabase Auth. The browser only holds a short-lived token; the database decides what each role may do.
    CAPS below only decides which buttons and menu items to show — it is NOT the security boundary. */
-import { sb, emailFor, rpc, callFunction, friendly } from './supa.js';
+import { sb, emailFor, rpc, callFunction, friendly, rememberDevice } from './supa.js';
 import { invalidate } from './db.js';
 import { resetLedgerCache } from './ledger.js';
 
@@ -14,6 +14,25 @@ export const CAPS = {
 
 let current = null;
 export const session = () => current;
+
+/* Remembered devices can be limited to N days after the last password sign-in (officers choose N in Settings; 0 = no limit).
+   The number is cached on the device so it can be applied before any data loads. The date comes from the sign-in account itself. */
+const LIMIT_KEY = 'comsca.rememberDays';
+let signedInAtMs = null;
+export const rememberLimitDays = () => { try { return Math.max(0, Math.floor(Number(localStorage.getItem(LIMIT_KEY)) || 0)); } catch { return 0; } };
+export function setRememberLimitDays(n) { try { n > 0 ? localStorage.setItem(LIMIT_KEY, String(n)) : localStorage.removeItem(LIMIT_KEY); } catch { /* storage blocked */ } }
+export const signedInAt = () => signedInAtMs;
+/** True when this sign-in is older than the limit. `rememberOn` = the device is set to stay signed in. */
+export function rememberExpired(rememberOn, atMs = signedInAtMs, nowMs = Date.now(), days = rememberLimitDays()) {
+  return Boolean(rememberOn && days > 0 && atMs && nowMs - atMs > days * 86_400_000);
+}
+async function noteSignInTime(c) {
+  try { const { data } = await c.auth.getSession(); const t = Date.parse(data?.session?.user?.last_sign_in_at || ''); signedInAtMs = Number.isFinite(t) ? t : Date.now(); }
+  catch { signedInAtMs = Date.now(); }
+}
+export async function refreshRememberLimit() {
+  try { const c = await sb(); const { data } = await c.from('org_settings').select('value').eq('key', 'remember_days').maybeSingle(); if (data) setRememberLimitDays(Number(data.value) || 0); } catch { /* keeps the cached number */ }
+}
 export function can(cap, user = current) { return Boolean(user && (CAPS[user.role] || []).includes(cap)); }
 export function requireCap(cap, user = current) { if (!can(cap, user)) throw new Error('You do not have permission to do that.'); }
 
@@ -30,6 +49,8 @@ export async function restoreSession() {
   const c = await sb();
   const { data } = await c.auth.getSession();
   if (!data?.session) return null;
+  { const t = Date.parse(data.session.user?.last_sign_in_at || ''); signedInAtMs = Number.isFinite(t) ? t : Date.now();
+    if (rememberExpired(rememberDevice())) { await c.auth.signOut().catch(() => {}); try { sessionStorage.setItem('comsca.notice', `This device was remembered for ${rememberLimitDays()} days. Please sign in again.`); } catch { /* ignore */ } return null; } }
   if ((await assurance(c)).pending) { await c.auth.signOut().catch(() => {}); return null; }   // password-only session of a two-step account
   const p = await loadProfile(data.session.user.id).catch(() => null);
   if (!p || p.status !== 'active') { await c.auth.signOut().catch(() => {}); return null; }
@@ -52,7 +73,7 @@ async function finishLogin(c, userId) {
   const p = await loadProfile(userId).catch(() => null);
   if (!p) { await c.auth.signOut(); throw new Error('This account is not set up for the association. Ask the administrator.'); }
   if (p.status !== 'active') { await c.auth.signOut(); throw new Error('This account is deactivated. Ask the administrator.'); }
-  current = p; invalidate(); resetLedgerCache(); return p;
+  current = p; await noteSignInTime(c); invalidate(); resetLedgerCache(); return p;
 }
 
 /** Returns the signed-in profile, or { mfaRequired: true, factorId } when the account needs its authenticator code. */

@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -580,6 +581,16 @@ console.log('\nBackup & verify');
   await p.waitForFunction(() => /checksum does not match/.test(document.querySelector('#bkOut')?.textContent || ''), null, { timeout: 5000 }).then(() => check('tampered backup is detected', true), () => check('tampered backup is detected', false));
   const [d2] = await Promise.all([p.waitForEvent('download'), p.click('[data-csv=ledger]')]);
   check('ledger CSV export has debit and credit columns', /Debit,Credit/.test(await read(d2)));
+  await p.click('#xlsxBtn'); const [dx] = await Promise.all([p.waitForEvent('download', { timeout: 15000 }), (async () => { await p.waitForSelector('.modal'); await p.click('.modal .btn.danger, .modal .btn.primary'); })()]);
+  const xf = '/tmp/comsca-e2e.xlsx'; await dx.saveAs(xf);
+  check('Excel workbook downloads as .xlsx', /^comsca-records-\d{4}-\d\d-\d\d\.xlsx$/.test(dx.suggestedFilename()), dx.suggestedFilename());
+  let zipOk = false, wbx = ''; try { execFileSync('unzip', ['-tq', xf]); zipOk = true; wbx = execFileSync('unzip', ['-p', xf, 'xl/workbook.xml']).toString(); } catch (e) { console.log(String(e).slice(0, 200)); }
+  check('the workbook is a valid zip with every sheet', zipOk && ['Members', 'Savings', 'Loans', 'Loan payments', 'Social Fund', 'Ledger', 'Audit trail'].every(n => wbx.includes(`name="${n}"`)), wbx.slice(0, 300));
+  const sheet = zipOk ? execFileSync('unzip', ['-p', xf, 'xl/worksheets/sheet2.xml']).toString() : '';
+  check('the Members sheet lists members', /Maria/.test(sheet) && /M-001|M-1/.test(sheet));
+  await p.waitForTimeout(600);
+  const bk = await q1(`select detail from audit_log where action='backup.download' and detail->>'kind' = 'excel' order by seq desc limit 1`);
+  check('the Excel download is recorded in the audit trail', !!bk, JSON.stringify(bk));
   await go('dashboard'); await p.click('#bellBtn'); await p.waitForSelector('.modal');
   check('backup reminder disappears after a backup', !/Back up your records/.test(await p.textContent('.modal')));
   await p.click('.modal [data-close]'); await p.waitForTimeout(150);
@@ -736,6 +747,43 @@ console.log('\nAssembly UI');
   await login('tess', 'tess treasurer pw'); await go('assembly?tab=votes'); await p.click('[data-close]'); await confirm(); await p.waitForSelector('.poll .res');
   check('closing shows the breakdown', /Most votes/.test(await p.textContent('.poll')) && /1 of \d+ members voted/.test(await p.textContent('.poll')));
   await p.screenshot({ path: OUT + '30-results.png' });
+}
+
+console.log('\nOperations improvements');
+{
+  await login('admin', PW); await go('settings?tab=users'); await p.waitForSelector('#remDays');
+  await p.waitForTimeout(600);
+  check('remembered-device limit starts at Never', (await p.inputValue('#remDays')) === '0');
+  await p.selectOption('#remDays', '30'); await p.waitForTimeout(800);
+  const rd = await q1(`select value from org_settings where key='remember_days'`);
+  check('choosing 30 days saves it', String(rd?.value) === '30', JSON.stringify(rd));
+  check('the limit is cached on the device', await p.evaluate(() => localStorage.getItem('comsca.rememberDays')) === '30');
+  const au = await q1(`select detail from audit_log where action='settings.remember_days' order by seq desc limit 1`);
+  check('the change is in the audit trail', au?.detail?.days === 30, JSON.stringify(au));
+  const ex = await p.evaluate(async () => { const A = await import('/js/auth.js'); const now = Date.now(), D = 86400000;
+    return [A.rememberExpired(true, now - 31 * D, now, 30), A.rememberExpired(true, now - 29 * D, now, 30), A.rememberExpired(true, now - 400 * D, now, 0), A.rememberExpired(false, now - 400 * D, now, 30), A.rememberExpired(true, null, now, 30)]; });
+  check('expiry rule: past the limit signs out; inside, no limit, not remembered, or unknown date do not', JSON.stringify(ex) === '[true,false,false,false,false]', JSON.stringify(ex));
+  await p.screenshot({ path: OUT + '40-remember.png' });
+  await p.evaluate(() => { localStorage.setItem('comsca.rememberDays', '1'); }); await p.reload(); await p.waitForSelector('.shell');
+  check('a fresh sign-in is not signed out by a short limit', await p.isVisible('#meBtn'));
+  await p.evaluate(() => localStorage.removeItem('comsca.rememberDays'));
+
+  await go('settings?tab=alerts'); await p.waitForSelector('#covCard table, #covCard .alert, #covCard p');
+  await p.waitForFunction(() => !/Checking/.test(document.querySelector('#covCard')?.textContent || ''), null, { timeout: 8000 });
+  const cov = await p.textContent('#covCard');
+  check('alerts tab lists who has alerts on or off', /with a login have alerts turned on/.test(cov) && /Not enabled/.test(cov), cov.slice(0, 300));
+  check('coverage explains "sent" is not "read"', /does not prove the member read it/.test(cov));
+  await p.screenshot({ path: OUT + '41-coverage.png' });
+
+  await login('m001', 'maria member pass'); await go('assembly?tab=shared'); await p.waitForSelector('#pane .notice, #pane .empty');
+  const gu = await p.textContent('#pane');
+  check('a member sees what was shared with the group chat', /collection update/i.test(gu) && /Collections/.test(gu), gu.slice(0, 200));
+  check('the group-updates page has no officer controls', (await p.$$('#newBtn')).length === 0);
+  await p.setViewportSize({ width: 360, height: 780 }); await p.waitForTimeout(300);
+  check('group updates fit a phone', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await p.screenshot({ path: OUT + '42-group-updates.png' });
+  await p.setViewportSize({ width: 1360, height: 860 });
+  await login('admin', PW);
 }
 
 const v = await q1(`select (public.rpc_verify_integrity()->>'ok') ok`).catch(() => null);

@@ -13,22 +13,24 @@ const nl = s => esc(s).replace(/\n/g, '<br>');
 
 export async function renderAssembly(mount, ctx) {
   const user = session(), manage = can('assembly.manage'), isMember = user.role === 'member';
-  const want = ctx.params?.get('tab'); if (['news', 'meetings', 'votes'].includes(want)) { A.tab = want; ctx.params.delete('tab'); }
+  const want = ctx.params?.get('tab'); if (['news', 'meetings', 'votes', 'shared'].includes(want)) { A.tab = want; ctx.params.delete('tab'); }
   const [news, meetings, polls, myVotes] = await Promise.all([all('announcements'), all('meetings'), all('polls'), isMember ? all('myVotes') : Promise.resolve([])]);
   const openPolls = polls.filter(p => p.status === 'open' && !(p.closesOn && p.closesOn < today()));
   const tabs = [
     { id: 'news', label: 'Announcements', icon: 'megaphone' },
     { id: 'meetings', label: 'Meetings', icon: 'file' },
     { id: 'votes', label: openPolls.length ? `Votes · ${openPolls.length} open` : 'Votes', icon: 'circlecheck' },
+    { id: 'shared', label: 'Group updates', icon: 'bell' },
   ];
-  const act = { news: ['Post notice', 'plus', () => postNotice(mount, ctx)], meetings: ['Record meeting', 'plus', () => editMeeting(null, mount, ctx)], votes: ['New vote', 'plus', () => newPoll(mount, ctx, meetings)] }[A.tab];
+  const act = { news: ['Post notice', 'plus', () => postNotice(mount, ctx)], meetings: ['Record meeting', 'plus', () => editMeeting(null, mount, ctx)], votes: ['New vote', 'plus', () => newPoll(mount, ctx, meetings)] }[A.tab] || [];
   mount.innerHTML = `
-    ${pageHeader({ title: 'Assembly', subtitle: 'Notices, minutes and votes for the whole association', actions: manage ? `<button class="btn primary" id="newBtn">${icon(act[1], 16)}${act[0]}</button>` : '' })}
+    ${pageHeader({ title: 'Assembly', subtitle: 'Notices, minutes and votes for the whole association', actions: manage && act[0] ? `<button class="btn primary" id="newBtn">${icon(act[1], 16)}${act[0]}</button>` : '' })}
     ${tabsHtml(tabs, A.tab)}<div id="pane" class="stack"></div>`;
   bindTabs(mount, id => { A.tab = id; renderAssembly(mount, ctx); });
   mount.querySelector('#newBtn')?.addEventListener('click', act[2]);
   const pane = mount.querySelector('#pane');
   if (A.tab === 'news') paintNews(pane, news, manage, mount, ctx);
+  else if (A.tab === 'shared') await paintShared(pane);
   else if (A.tab === 'meetings') paintMeetings(pane, meetings, manage, mount, ctx);
   else await paintVotes(pane, polls, myVotes, { manage, isMember, mount, ctx });
 }
@@ -171,4 +173,19 @@ async function newPoll(mount, ctx, meetings) {
     } }],
   });
   if (ok) { invalidate(); toast('Vote opened.', 'success'); renderAssembly(mount, ctx); }
+}
+
+
+/* ---------------- Group updates: what the officers shared with the group chat (read-only, from the audit trail) ---------------- */
+const SHARE_KIND = { collections: 'Collections', payments: 'Payments', loans: 'Loans', unpaid: 'Unpaid' };
+async function paintShared(pane) {
+  pane.innerHTML = '<p class="hint">Loading…</p>';
+  try {
+    const rows = await rpc('rpc_group_updates', { p_limit: 40 });
+    if (!rows?.length) { pane.innerHTML = emptyState('Nothing shared yet', 'When the officers post an update to the group chat, a copy appears here.'); return; }
+    pane.innerHTML = `<p class="hint" style="margin:0">These are the updates the officers posted to the group chat, newest first. Only names, amounts and dates that were shared with the group are shown.</p>`
+      + rows.map(r => `<article class="card notice"><div class="card-head"><h3>${esc(SHARE_KIND[r.kind] || 'Update')}</h3><div class="spacer"></div><span class="hint">${fmtDate(String(r.at).slice(0, 10))}</span></div><p class="prewrap">${nl(r.text || '')}</p></article>`).join('');
+  } catch (e) {
+    pane.innerHTML = /function|schema|0026/i.test(e.message) ? alertBox('warn', 'This page needs database migration <b>0026_ops_improvements.sql</b>.') : alertBox('danger', esc(e.message));
+  }
 }

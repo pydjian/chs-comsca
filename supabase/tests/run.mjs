@@ -595,6 +595,59 @@ await test('a duplicate with an unused login can be merged away', async () => {
   eq((await su(`select count(*)::int n from profiles where id=$1`, [U]))[0].n, 0);
 });
 
+console.log('\nOperations improvements (0026)');
+await test('a duplicate whose login has been used is merged: records move, login switched off, entry kept as merged', async () => {
+  const U = await uid(), K = await rpc(T, 'rpc_create_member', 'M-101', 'Real Person', null, null, null), D = await rpc(T, 'rpc_create_member', 'M-102', 'Real Person Dup', null, null, null);
+  await createUser(U, 'realdup', 'member', D);
+  await rpc(T, 'rpc_record_contribution', D, 40000, 'cash', null, null, TD, null, key());
+  await su(`select audit_event((select p from profiles p where id=$1), 'test.activity', '{}'::jsonb)`, [U]);
+  await rejects(rpc(A1, 'rpc_delete_member', D, 'Real Person Dup'), /login has been used|on record/);
+  const r = await rpc(A1, 'rpc_merge_member', D, K, 'M-102');
+  eq(r._login, 'retired'); eq(r.savings_transactions, 1);
+  eq(Number((await su(`select member_savings($1) s`, [K]))[0].s), 40000, 'savings moved:');
+  eq((await su(`select status s from profiles where id=$1`, [U]))[0].s, 'inactive');
+  const m = (await su(`select status, name from members where id=$1`, [D]))[0];
+  eq(m.status, 'inactive'); if (!/merged into M-101/.test(m.name)) throw new Error('not labelled: ' + m.name);
+  await rejects(rpc(A1, 'rpc_merge_member', D, K, 'M-102'), /already merged/);
+  const a = (await su(`select detail from audit_log where action='member.merge' order by seq desc limit 1`))[0].detail;
+  eq(a.login, 'retired'); eq(a.kept_member_no, 'M-101');
+});
+await test('a plain duplicate still reports no login', async () => {
+  const K = await rpc(T, 'rpc_create_member', 'M-103', 'Plain Keep', null, null, null), D = await rpc(T, 'rpc_create_member', 'M-104', 'Plain Dup', null, null, null);
+  const r = await rpc(A1, 'rpc_merge_member', D, K, 'M-104'); eq(r._login, 'none');
+});
+await test('remembered-device limit: administrators only, 0 to 365 days, audited', async () => {
+  await rejects(rpc(T, 'rpc_set_remember_days', 30), /denied|permission|role|allowed/i);
+  await rejects(rpc(A1, 'rpc_set_remember_days', -1), /0 \(no limit\) and 365/);
+  await rejects(rpc(A1, 'rpc_set_remember_days', 400), /0 \(no limit\) and 365/);
+  eq((await su(`select value #>> '{}' v from org_settings where key='remember_days'`))[0].v, '0', 'default:');
+  await rpc(A1, 'rpc_set_remember_days', 30);
+  eq((await su(`select value #>> '{}' v from org_settings where key='remember_days'`))[0].v, '30');
+  eq((await su(`select detail->>'days' d from audit_log where action='settings.remember_days' order by seq desc limit 1`))[0].d, '30');
+  await rpc(A1, 'rpc_set_remember_days', 0);
+});
+await test('alert coverage lists active members with device counts and their latest reminder', async () => {
+  await rejects(rpc(MU, 'rpc_alert_coverage'), /denied|permission|role|allowed/i);
+  const c = await rpc(T, 'rpc_alert_coverage');
+  if (!Array.isArray(c.members) || !c.members.length) throw new Error('no members listed');
+  const one = c.members[0]; for (const k of ['name', 'member_no', 'devices']) if (!(k in one)) throw new Error('missing ' + k);
+  if (c.members.some(x => /merged into/.test(x.name))) throw new Error('merged entries must not be listed');
+  eq(typeof c.configured, 'boolean');
+});
+await test('every signed-in member can read shared updates; sharing needs an officer; no one else can read them raw', async () => {
+  await rpc(T, 'rpc_log_share', 'collections', 'Collection update: 5 of 6 members paid.', '{"names":false}');
+  const list = await rpc(MU, 'rpc_group_updates', 10);
+  if (!list.length || !/5 of 6/.test(list[0].text) || list[0].kind !== 'collections') throw new Error('update not visible to a member');
+  if ('actor' in list[0] || 'by' in list[0]) throw new Error('who shared it must not be exposed');
+  await rejects(rpc(NOBODY, 'rpc_group_updates', 10), /Not signed in|denied|permission/i);
+});
+await test('backup downloads are recorded by an administrator only', async () => {
+  await rejects(rpc(T, 'rpc_log_backup', 'excel', '{}'), /denied|permission|role|allowed/i);
+  await rejects(rpc(A1, 'rpc_log_backup', 'zip', '{}'), /Unknown backup/);
+  await rpc(A1, 'rpc_log_backup', 'excel', '{"sheets":12}');
+  eq((await su(`select detail->>'kind' k from audit_log where action='backup.download' order by seq desc limit 1`))[0].k, 'excel');
+});
+
 console.log('\nLoan extension');
 let CH;
 await test('a member can preview and ask to extend their own loan; the preview matches what is applied', async () => {

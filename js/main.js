@@ -4,7 +4,7 @@ import { installState, manualSteps, promptInstall, onInstallChange, nudgeAllowed
 import * as notify from './notify.js';
 import { enhance } from './fx.js';
 import { esc, toast, h, icon, initials, modal, skeleton } from './ui.js';
-import { restoreSession, session, logout, can, touchSession, ROLES } from './auth.js';
+import { restoreSession, session, logout, can, touchSession, ROLES, rememberExpired, rememberLimitDays, refreshRememberLimit } from './auth.js';
 import { isSetupComplete, activeCycle } from './domain.js';
 import { invalidate } from './db.js';
 import { resetLedgerCache } from './ledger.js';
@@ -62,8 +62,17 @@ function checkIdle() {
   clearTimeout(idleTimer); clearTimeout(warnTimer); warnToast?.remove(); warnToast = null;
   logout().then(boot).then(() => toast('Signed out after 10 minutes of inactivity.', 'info'));
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkIdle(); });
-window.addEventListener('pageshow', checkIdle); window.addEventListener('focus', checkIdle);
+/* Remembered devices: sign out once the officers' day limit (Settings → Users & access) has passed since the last password sign-in. */
+function checkRemembered() {
+  if (!session() || !rememberExpired(rememberDevice())) return;
+  const days = rememberLimitDays();
+  clearTimeout(idleTimer); clearTimeout(warnTimer); warnToast?.remove(); warnToast = null;
+  logout().then(boot).then(() => toast(`This device was remembered for ${days} days. Please sign in again.`, 'info'));
+}
+function checkSession() { checkIdle(); checkRemembered(); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkSession(); });
+window.addEventListener('pageshow', checkSession); window.addEventListener('focus', checkSession);
+setInterval(checkRemembered, 5 * 60_000);
 setInterval(checkIdle, 15_000);
 
 function resetIdleTimer() {
@@ -404,9 +413,11 @@ async function boot() {
   if (!(await restoreSession())) {
     document.title = 'Sign in · CoMSCA';
     renderLogin(app, () => boot());
+    try { const n = sessionStorage.getItem('comsca.notice'); if (n) { sessionStorage.removeItem('comsca.notice'); toast(n, 'info'); } } catch { /* ignore */ }
     return;
   }
   const user = session();
+  refreshRememberLimit().then(checkRemembered);
   if (!location.hash || !ROUTES.some(r => parseHash().path === r.path)) location.hash = homeFor(user);
   buildShell();
   await route();
