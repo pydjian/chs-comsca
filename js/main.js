@@ -3,7 +3,7 @@
 import { installState, manualSteps, promptInstall, onInstallChange, nudgeAllowed, snoozeNudge } from './pwa.js';
 import * as notify from './notify.js';
 import { enhance } from './fx.js';
-import { esc, toast, h, icon, initials, modal, skeleton } from './ui.js';
+import { esc, toast, h, icon, initials, modal, skeleton, confirmDialog } from './ui.js';
 import { restoreSession, session, logout, can, touchSession, ROLES, rememberExpired, rememberLimitDays, refreshRememberLimit } from './auth.js';
 import { isSetupComplete, activeCycle } from './domain.js';
 import { invalidate } from './db.js';
@@ -17,6 +17,7 @@ import { openChangePassword } from './views/account.js';
 import { applyTheme, themeControl, bindThemeControl } from './theme.js';
 import { renderAssembly } from './views/assembly.js';
 import { openTwoStep } from './views/twostep.js';
+import { bioSupported, bioSupportedNow, bioEnabled, enableBio, disableBio, showLock, hideLock, watchBackground } from './biometric.js';
 import { renderSocial } from './views/social.js';
 import { renderMembers } from './views/members.js';
 import { renderCollections } from './views/collections.js';
@@ -139,6 +140,25 @@ function initAccountMenu() {
   });
 }
 
+/* ---------------- Fingerprint unlock (optional, per phone) ---------------- */
+let skipLock = false;       // a fresh password sign-in needs no fingerprint
+const lockNow = u => showLock(u, { esc, iconSvg: icon, onPassword: () => { logout().then(boot); } });
+watchBackground(() => session(), lockNow);
+const bioLabel = () => `Fingerprint unlock: ${bioEnabled(session()?.id) ? 'On' : 'Off'}`;
+function paintBio() { document.querySelectorAll('.bio-lbl').forEach(el => { el.textContent = bioLabel(); }); refreshBell(); }
+window.addEventListener('comsca:bio-changed', paintBio);
+async function toggleBio() {
+  const u = session(); if (!u) return;
+  if (bioEnabled(u.id)) {
+    if (!await confirmDialog('The app will no longer ask for your fingerprint on this phone. You can turn it on again any time.', { title: 'Turn off fingerprint unlock?', confirmLabel: 'Turn off' })) return;
+    disableBio(u.id); toast('Fingerprint unlock is off.', 'info');
+  } else {
+    try { await enableBio(u); toast('Fingerprint unlock is on for this phone.', 'success'); }
+    catch (ex) { toast(ex?.name === 'NotAllowedError' ? 'Fingerprint was not set up.' : (ex.message || 'Could not turn on fingerprint.'), 'warn'); return; }
+  }
+  paintBio();
+}
+
 async function signOut() {
   await logout();
   boot();
@@ -168,6 +188,7 @@ function buildShell() {
             <div class="me-theme"><span>Appearance</span>${themeControl(icon)}</div>
             <button type="button" role="menuitem" id="changePw">${icon('key', 18)}<span>Account &amp; password</span></button>
             <button type="button" role="menuitem" id="twoStep">${icon('shield', 18)}<span>Two-step verification</span></button>
+            ${bioSupportedNow() ? `<button type="button" role="menuitem" id="bioMenu">${icon('fingerprint', 18)}<span class="bio-lbl">${bioLabel()}</span></button>` : ''}
             <hr>
             <button type="button" role="menuitem" id="signOut" class="danger">${icon('logout', 18)}<span>Sign out</span></button>
           </div>
@@ -194,6 +215,7 @@ function buildShell() {
   initInstallUI();
   initBell();
   document.getElementById('changePw').addEventListener('click', openChangePassword);
+  document.getElementById('bioMenu')?.addEventListener('click', toggleBio);
   document.getElementById('twoStep').addEventListener('click', async () => { if (await openTwoStep()) refreshBell(); });
   paintConnectivity();
   refreshShell();
@@ -251,6 +273,7 @@ function openMore(rest) {
       <div class="me-theme"><span>Appearance</span>${themeControl(icon)}</div>
       <button type="button" class="btn block" data-pw style="justify-content:flex-start">${icon('key', 18)}Change password</button>
       <button type="button" class="btn block" data-2fa style="justify-content:flex-start">${icon('shield', 18)}Two-step verification</button>
+      ${bioSupportedNow() ? `<button type="button" class="btn block" data-bio style="justify-content:flex-start">${icon('fingerprint', 18)}<span class="bio-lbl">${bioLabel()}</span></button>` : ''}
       <button type="button" class="btn block outline-danger" data-out style="justify-content:flex-start">${icon('logout', 18)}Sign out</button></div>`,
     actions: [{ label: 'Close' }],
   });
@@ -258,6 +281,7 @@ function openMore(rest) {
   document.querySelectorAll('.modal [data-go]').forEach(a => a.addEventListener('click', () => document.querySelector('.modal [data-close]')?.click()));
   document.querySelector('.modal [data-install]')?.addEventListener('click', () => { document.querySelector('.modal [data-close]')?.click(); setTimeout(runInstall, 60); });
   document.querySelector('.modal [data-2fa]')?.addEventListener('click', () => { document.querySelector('.modal [data-close]')?.click(); setTimeout(async () => { if (await openTwoStep()) refreshBell(); }, 60); });
+  document.querySelector('.modal [data-bio]')?.addEventListener('click', toggleBio);
   document.querySelector('.modal [data-pw]')?.addEventListener('click', () => { document.querySelector('.modal [data-close]')?.click(); setTimeout(openChangePassword, 60); });
   document.querySelector('.modal [data-out]')?.addEventListener('click', () => { document.querySelector('.modal [data-close]')?.click(); signOut(); });
 }
@@ -412,11 +436,15 @@ async function boot() {
   }
   if (!(await restoreSession())) {
     document.title = 'Sign in · CoMSCA';
-    renderLogin(app, () => boot());
+    hideLock();
+    renderLogin(app, () => { skipLock = true; boot(); });
     try { const n = sessionStorage.getItem('comsca.notice'); if (n) { sessionStorage.removeItem('comsca.notice'); toast(n, 'info'); } } catch { /* ignore */ }
     return;
   }
   const user = session();
+  await bioSupported();
+  if (bioEnabled(user.id) && !skipLock) lockNow(user); else hideLock();
+  skipLock = false;
   refreshRememberLimit().then(checkRemembered);
   if (!location.hash || !ROUTES.some(r => parseHash().path === r.path)) location.hash = homeFor(user);
   buildShell();

@@ -11,6 +11,7 @@ import {
 import { memberStatement, getPolicy, buildSchedule, activeCycle, loanOutstanding, createLoan, mySocialFund, emergencyInfo } from '../domain.js';
 import { byIndex, get, uid } from '../db.js';
 import { today } from '../ledger.js';
+import { bioSupported, bioEnabled, bioNoticeSeen, markBioNoticeSeen, enableBio, verifyBio } from '../biometric.js';
 import { openExtendRequest, cancelChange } from '../loanchange.js';
 import { all } from '../db.js';
 import { nextInstalment, loanOverdue, loanTotals } from '../queries.js';
@@ -28,6 +29,7 @@ export async function renderPortal(mount, ctx) {
     memberStatement(user.memberId), getPolicy(), activeCycle(), byIndex('dividends', 'memberId', user.memberId),
     mySocialFund().catch(() => null),      // null until the Social Fund migration has been run; the tab then explains instead of failing
   ]);
+  const bioOk = await bioSupported();
   const loans = [...stmt.loans].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const activeLoans = loans.filter(l => l.status === 'active');
   const waiting = new Map((await all('loanChanges').catch(() => [])).filter(c => c.status === 'pending').map(c => [c.loanId, c]));   // empty until migration 0021 is run
@@ -81,9 +83,16 @@ export async function renderPortal(mount, ctx) {
 
   const body = {
     overview: `
+      ${bioOk && !bioEnabled(user.id) && !bioNoticeSeen(user.id) ? `<div class="bio-offer" id="bioOffer">${icon('fingerprint', 30)}<div class="bo-t"><b>Unlock with your fingerprint</b><div class="hint">Optional. Keep this app locked on your phone so only you can open it. Your password still works.</div></div>
+        <button type="button" class="btn primary sm" id="bioOn">Turn on</button><button type="button" class="btn sm ghost" id="bioLater">Not now</button></div>` : ''}
+      <section class="card qb" id="qb" aria-label="Quick balance">
+        <div class="qb-head">${icon('wallet', 20)}<h3>Quick balance</h3><div class="spacer"></div>
+          <button type="button" class="btn sm" id="qbToggle" aria-pressed="false">${icon('eye', 16)}<span>Show</span></button></div>
+        <div class="qb-grid"><div><small>Total savings</small><div class="qb-val masked" id="qbSav" aria-live="polite">••••••</div><div class="hint" id="qbSavSub"></div></div>
+          <div><small>Total loan balance</small><div class="qb-val masked" id="qbLoan" aria-live="polite">••••••</div><div class="hint" id="qbLoanSub"></div></div></div>
+        <div class="qb-foot hint">Hidden for your privacy. ${bioEnabled(user.id) ? 'Tap Show, then touch the fingerprint sensor.' : 'Tap Show to see them for 20 seconds.'}</div>
+      </section>
       <section class="grid g4" aria-label="My balances">
-        ${kpi({ label: 'My savings', value: money(stmt.balance), sub: `Contributed ${money(stmt.totalContributed)}`, ic: 'wallet' })}
-        ${kpi({ label: 'Loan balance', value: money(stmt.outstanding), sub: activeLoans.length ? `${activeLoans.length} active loan${activeLoans.length > 1 ? 's' : ''}` : 'No active loans', tone: overdue ? 'danger' : 'gold', ic: 'landmark' })}
         ${kpi({ label: 'Next payment', value: dueNext ? money(dueNext.n.owed) : '—', sub: dueNext ? `Due ${fmtDate(dueNext.n.dueDate)}` : 'Nothing due', tone: overdue ? 'danger' : '', ic: 'calendar' })}
         ${kpi({ label: 'Dividends', value: money(divTotal), sub: divPending ? `${money(divPending)} not yet paid out` : divs.length ? 'All paid out' : 'None yet', tone: 'info', ic: 'gift' })}
       </section>
@@ -216,6 +225,37 @@ export async function renderPortal(mount, ctx) {
     });
     if (sent) { toast('Request sent. The officers will review it.', 'success'); tab = 'loans'; renderPortal(mount, ctx); }
   });
+
+  /* Quick balance: hidden until tapped; the numbers are not in the page while hidden. Shows for 20 seconds, or until the app is left. */
+  const qb = mount.querySelector('#qb');
+  if (qb) {
+    const btn = qb.querySelector('#qbToggle'), figs = { sav: qb.querySelector('#qbSav'), loan: qb.querySelector('#qbLoan') };
+    const subs = { sav: qb.querySelector('#qbSavSub'), loan: qb.querySelector('#qbLoanSub') };
+    let timer = null, shown = false;
+    const paintQb = on => {
+      shown = on; clearTimeout(timer);
+      figs.sav.textContent = on ? money(stmt.balance) : '••••••'; figs.loan.textContent = on ? money(stmt.outstanding) : '••••••';
+      figs.sav.classList.toggle('masked', !on); figs.loan.classList.toggle('masked', !on);
+      subs.sav.textContent = on ? `Contributed ${money(stmt.totalContributed)}` : ''; subs.loan.textContent = on ? (activeLoans.length ? `${activeLoans.length} active loan${activeLoans.length > 1 ? 's' : ''}` : 'No active loans') : '';
+      btn.setAttribute('aria-pressed', String(on)); btn.innerHTML = `${icon(on ? 'eyeoff' : 'eye', 16)}<span>${on ? 'Hide' : 'Show'}</span>`;
+      if (on) timer = setTimeout(() => paintQb(false), 20_000);
+    };
+    const reveal = async () => {
+      if (shown) return paintQb(false);
+      if (bioEnabled(user.id) && !(await verifyBio(user.id))) { toast('Fingerprint not recognised.', 'warn'); return; }
+      paintQb(true);
+    };
+    btn.addEventListener('click', reveal);
+    const away = () => { if (!qb.isConnected) document.removeEventListener('visibilitychange', away); else if (document.hidden) paintQb(false); };
+    document.addEventListener('visibilitychange', away);
+    if (ctx.params?.get?.('quick') && bioEnabled(user.id)) reveal();      // the "Quick balance" shortcut: straight to the fingerprint prompt
+  }
+  mount.querySelector('#bioOn')?.addEventListener('click', async e => {
+    e.currentTarget.disabled = true;
+    try { await enableBio(user); mount.querySelector('#bioOffer')?.remove(); toast('Fingerprint unlock is on for this phone.', 'success'); window.dispatchEvent(new Event('comsca:bio-changed')); }
+    catch (ex) { e.currentTarget.disabled = false; toast(ex?.name === 'NotAllowedError' ? 'Fingerprint was not set up.' : (ex.message || 'Could not turn on fingerprint.'), 'warn'); }
+  });
+  mount.querySelector('#bioLater')?.addEventListener('click', () => { markBioNoticeSeen(user.id); mount.querySelector('#bioOffer')?.remove(); window.dispatchEvent(new Event('comsca:bio-changed')); });
 
   /* Loan estimator (read-only; uses the same schedule builder as real loans). */
   const est = mount.querySelector('#est');

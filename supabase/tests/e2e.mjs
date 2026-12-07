@@ -768,6 +768,55 @@ console.log('\nGreeting, receipts in dark mode');
   await p.evaluate(() => localStorage.removeItem('comsca.theme')); await p.reload(); await p.waitForTimeout(300);
 }
 
+console.log('\nFingerprint unlock and Quick balance');
+{
+  const cdp = await ctx.newCDPSession(p);
+  await cdp.send('WebAuthn.enable');
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  await login('m001', 'maria member pass'); await go('me'); await p.waitForSelector('#qb');
+  const qb0 = await p.textContent('#qb');
+  check('Quick balance starts hidden: no amounts on the page', !/₱\s?\d/.test(qb0) && /••••/.test(qb0), qb0);
+  check('the savings and loan tiles are not shown twice on the overview', !(await p.textContent('#view')).includes('My savings'));
+  await p.click('#qbToggle'); await p.waitForTimeout(200);
+  const qb1 = await p.textContent('#qb');
+  check('tapping Show reveals total savings and loan balance', /Total savings[\s\S]*₱2,000\.00/.test(qb1) && /Total loan balance[\s\S]*₱[\d,]+\.\d\d/.test(qb1), qb1);
+  await p.click('#qbToggle'); await p.waitForTimeout(150);
+  check('tapping Hide masks them again', !/₱\s?\d/.test(await p.textContent('#qb')));
+  await p.setViewportSize({ width: 360, height: 780 }); await p.click('#qbToggle'); await p.waitForTimeout(200);
+  check('Quick balance fits a phone', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await p.screenshot({ path: OUT + '43-quick-balance.png' }); await p.setViewportSize({ width: 1360, height: 860 });
+
+  await go('me'); await p.waitForSelector('#bioOffer');
+  check('a member is told about fingerprint unlock (card on My Account)', /Unlock with your fingerprint/.test(await p.textContent('#bioOffer')));
+  await p.click('#bellBtn'); await p.waitForSelector('.modal');
+  check('and in the notifications list', /unlock with your fingerprint/i.test(await p.textContent('.modal'))); await p.click('.modal [data-close]');
+  await p.click('#bioOn'); await p.waitForTimeout(600);
+  check('turning it on stores a key on this device only', await p.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('comsca.bio.') && !k.includes('.seen.'))));
+  check('the offer disappears once it is on', (await p.$$('#bioOffer')).length === 0);
+  await p.click('#meBtn'); check('the account menu shows it is on', /Fingerprint unlock: On/.test(await p.textContent('#meMenu'))); await p.keyboard.press('Escape');
+
+  await p.reload(); await p.waitForTimeout(1200);
+  check('reopening the app unlocks with the fingerprint', (await p.$$('.bio-lock')).length === 0 && await p.isVisible('#meBtn'));
+  await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false });
+  await p.reload(); await p.waitForSelector('.bio-lock'); await p.waitForTimeout(800);
+  check('a wrong fingerprint keeps the app locked', await p.isVisible('.bio-lock') && /Not recognised/.test(await p.textContent('.bio-lock')));
+  await p.screenshot({ path: OUT + '44-locked.png' });
+  await p.evaluate(() => localStorage.setItem('comsca.theme', 'dark')); await p.reload(); await p.waitForSelector('.bio-lock'); await p.waitForTimeout(500);
+  await p.screenshot({ path: OUT + '45-locked-dark.png' }); await p.evaluate(() => localStorage.removeItem('comsca.theme'));
+  await p.click('#bioPw'); await p.waitForSelector('#loginForm');
+  check('"Use password instead" signs out to the sign-in page', (await p.$$('.bio-lock')).length === 0);
+  await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: true });
+  await login('m001', 'maria member pass'); await p.waitForTimeout(500);
+  check('a fresh password sign-in is not asked for the fingerprint', (await p.$$('.bio-lock')).length === 0 && await p.isVisible('#meBtn'));
+  await p.goto(BASE + 'index.html#/me?quick=1'); await p.waitForSelector('#qb'); await p.waitForTimeout(1500);
+  check('the Quick balance shortcut goes straight to the fingerprint check, then shows the amounts', /₱2,000\.00/.test(await p.textContent('#qb')));
+  await p.click('#meBtn'); await p.click('#bioMenu'); await p.waitForSelector('.modal'); await p.click('.modal .btn.primary, .modal .btn.danger'); await p.waitForTimeout(500);
+  check('it can be turned off again', !(await p.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('comsca.bio.') && !k.includes('.seen.')))));
+  await go('me'); await p.waitForSelector('#qb'); await p.click('#qbToggle'); await p.waitForTimeout(200);
+  check('with fingerprint off, Show needs no fingerprint', /₱2,000\.00/.test(await p.textContent('#qb')));
+  await cdp.send('WebAuthn.disable');
+}
+
 console.log('\nOperations improvements');
 {
   await login('admin', PW); await go('settings?tab=users'); await p.waitForSelector('#remDays');

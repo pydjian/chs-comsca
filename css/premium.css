@@ -576,3 +576,22 @@ table.yr tr.yr-total td{font-weight:700;border-top:1.5px solid #111;border-botto
 .me-menu>button:hover,.me-menu>button:focus-visible{background:#eef4ef;outline:none}
 .me-menu>button.danger{color:#a8322a}.me-menu>button.danger:hover,.me-menu>button.danger:focus-visible{background:#fbebeb}
 .me-menu hr{border:0;border-top:1px solid var(--line,#e3e8e2);margin:.3rem 0}
+
+/* ---- Fingerprint lock and Quick Balance ---- */
+.bio-lock{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:1.2rem;background:radial-gradient(900px 500px at 80% -10%,#c9a24b22,transparent 60%),linear-gradient(185deg,#0b4636,#05261c);animation:fadeIn .2s ease both}
+.bio-card{width:min(360px,100%);text-align:center;background:var(--surface,#fff);color:var(--ink,#16302a);border-radius:20px;padding:1.6rem 1.3rem 1.2rem;box-shadow:var(--shadow-lg);display:grid;gap:.6rem;justify-items:center}
+.bio-card h2{margin:.2rem 0 0;font-family:var(--serif)}
+.bio-btn{all:unset;box-sizing:border-box;cursor:pointer;width:88px;height:88px;border-radius:50%;display:grid;place-items:center;color:#fff;background:linear-gradient(180deg,#14694d,#0a3d2f);box-shadow:0 10px 24px -10px #0a3d2f;margin:.4rem 0}
+.bio-btn:focus-visible{outline:3px solid var(--gold,#c9a24b);outline-offset:3px}
+.bio-btn svg{stroke:currentColor}
+.qb{display:grid;gap:.7rem}
+.qb-head{display:flex;align-items:center;gap:.6rem}.qb-head h3{margin:0}
+.qb-grid{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
+.qb-grid>div{border:1px solid var(--line,#e3e8e2);border-radius:12px;padding:.7rem .85rem;background:var(--surface-2,#fafbf9)}
+.qb-grid small{display:block;color:var(--muted);font-size:.74rem;letter-spacing:.06em;text-transform:uppercase;font-weight:700}
+.qb-val{font-family:var(--serif);font-size:1.5rem;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.qb-val.masked{letter-spacing:.18em;color:var(--muted)}
+.qb-foot{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.bio-offer{display:flex;gap:.8rem;align-items:center;flex-wrap:wrap;border:1px solid var(--line,#e3e8e2);border-left:4px solid var(--gold,#c9a24b);border-radius:12px;padding:.75rem .9rem;background:var(--surface-2,#fafbf9)}
+.bio-offer .bo-t{flex:1 1 14rem;min-width:0}
+@media (max-width:420px){.qb-val{font-size:1.25rem}}

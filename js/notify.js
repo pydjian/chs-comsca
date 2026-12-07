@@ -5,6 +5,7 @@
    Phone locked / app closed is handled by Web Push (syncPush below + the push-notify Edge Function; see README). */
 
 import { can, mfaStatus } from './auth.js';
+import { bioSupportedNow, bioEnabled, bioNoticeSeen } from './biometric.js';
 import { rpc, selectAll } from './supa.js';
 import { today } from './ledger.js';
 import { byIndex, all } from './db.js';
@@ -73,7 +74,9 @@ async function loadOwnNotifications(user) {
     if (!user.memberId) return [];
     const [stmt, dividends, polls, myVotes, news] = await Promise.all([memberStatement(user.memberId), byIndex('dividends', 'memberId', user.memberId).catch(() => []),
       all('polls').catch(() => []), all('myVotes').catch(() => []), all('announcements').catch(() => [])]);
-    return memberNotifications({ loans: stmt.loans, dividends, polls, myVotes, news });
+    const items = memberNotifications({ loans: stmt.loans, dividends, polls, myVotes, news });
+    if (bioSupportedNow() && !bioEnabled(user.id) && !bioNoticeSeen(user.id)) items.push({ tone: 'info', ic: 'fingerprint', title: 'New: unlock with your fingerprint', text: 'Optional. Keep the app locked on your phone so only you can open it.', href: '#/me', id: 's:bio' });
+    return items;
   }
   const [cycle, f] = await Promise.all([activeCycle(), attentionFacts(user.id)]);
   const age = backupAgeDays(), items = [];
