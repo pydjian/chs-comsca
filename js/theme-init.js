@@ -1,0 +1,2 @@
+/* Set the saved light/dark choice before the first paint (full logic lives in js/theme.js). */
+(function(){try{var p=localStorage.getItem("comsca.theme"),d=p==="dark"||(p!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches),r=document.documentElement;r.dataset.theme=d?"dark":"light";r.style.colorScheme=d?"dark":"light";var m=document.querySelector("meta[name=theme-color]");if(m)m.setAttribute("content",d?"#08201a":"#0a3d2f")}catch(e){}})();

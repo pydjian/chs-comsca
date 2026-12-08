@@ -463,16 +463,21 @@ await test('the queue is private: members and officers cannot read it', async ()
 });
 await test('devices: subscribe, see only your own, move on re-subscribe, unsubscribe', async () => {
   await rejects(rpc(MU, 'rpc_push_subscribe', 'http://insecure', 'k', 'a'), /not valid/);
-  await rpc(MU, 'rpc_push_subscribe', 'https://push.example/abc', 'p256', 'authsecret', 'TestPhone');
-  await rpc(T, 'rpc_push_subscribe', 'https://push.example/def', 'p256', 'authsecret', 'TreasurerPC');
-  eq((await sel(MU, `select endpoint from push_subscriptions`)).map(r => r.endpoint).join(), 'https://push.example/abc');
-  await rpc(MU2, 'rpc_push_subscribe', 'https://push.example/abc', 'p256b', 'authb', 'SamePhone');
+  await rpc(MU, 'rpc_push_subscribe', 'https://fcm.googleapis.com/fcm/send/abc', 'p256', 'authsecret', 'TestPhone');
+  await rpc(T, 'rpc_push_subscribe', 'https://fcm.googleapis.com/fcm/send/def', 'p256', 'authsecret', 'TreasurerPC');
+  eq((await sel(MU, `select endpoint from push_subscriptions`)).map(r => r.endpoint).join(), 'https://fcm.googleapis.com/fcm/send/abc');
+  await rpc(MU2, 'rpc_push_subscribe', 'https://fcm.googleapis.com/fcm/send/abc', 'p256b', 'authb', 'SamePhone');
   eq((await sel(MU, `select * from push_subscriptions`)).length, 0, 'old owner still sees it:');
   eq((await sel(MU2, `select user_agent from push_subscriptions`))[0].user_agent, 'SamePhone');
-  await rpc(MU, 'rpc_push_unsubscribe', 'https://push.example/abc');
+  await rpc(MU, 'rpc_push_unsubscribe', 'https://fcm.googleapis.com/fcm/send/abc');
   eq((await sel(MU2, `select * from push_subscriptions`)).length, 1, 'unsubscribe removed someone else\'s device:');
-  await rpc(MU2, 'rpc_push_unsubscribe', 'https://push.example/abc'); eq((await sel(MU2, `select * from push_subscriptions`)).length, 0);
+  await rpc(MU2, 'rpc_push_unsubscribe', 'https://fcm.googleapis.com/fcm/send/abc'); eq((await sel(MU2, `select * from push_subscriptions`)).length, 0);
   await rejects(as(NOBODY, `select public.rpc_push_subscribe('https://x.example/a','k','a')`), /signed in|denied/i);
+  await rejects(rpc(MU, 'rpc_push_subscribe', 'https://169.254.169.254/latest', 'k', 'a'), /not valid/);
+  await rejects(rpc(MU, 'rpc_push_subscribe', 'https://evil.example/fcm.googleapis.com/x', 'k', 'a'), /not valid/);
+  await rejects(rpc(MU, 'rpc_push_subscribe', 'https://fcm.googleapis.com.evil.example/x', 'k', 'a'), /not valid/);
+  await rpc(MU, 'rpc_push_subscribe', 'https://updates.push.services.mozilla.com/wpush/v2/abc', 'k', 'a', 'Firefox');
+  await rpc(MU, 'rpc_push_unsubscribe', 'https://updates.push.services.mozilla.com/wpush/v2/abc');
 });
 await test('push status is for administrators only', async () => {
   await rejects(rpc(T, 'rpc_push_status'), /denied|permission|role|allowed/i);
