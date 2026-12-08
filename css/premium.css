@@ -656,3 +656,17 @@ table.yr tr.yr-total td{font-weight:700;border-top:1.5px solid #111;border-botto
   /* buttons in a card's action row fill the width */
   .row.full-m>.btn{flex:1 1 100%}
 }
+
+/* ---- Member panel actions: two main buttons, then Documents / Edit / More ---- */
+.drawer-foot .foot-stack{display:grid;gap:.55rem;width:100%;grid-column:1/-1}
+.foot-main{display:grid;grid-template-columns:1.5fr 1fr;gap:.55rem}
+.foot-main:has(>:only-child){grid-template-columns:1fr}
+.foot-sub{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:.55rem}
+.drawer-foot .foot-stack .btn{width:100%;justify-content:center;white-space:nowrap;min-height:44px;gap:.45rem}
+.drawer-foot .foot-main .btn.primary{grid-column:auto}
+.drawer-body .kv a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.amenu{position:fixed;z-index:3000;min-width:15rem;max-width:calc(100vw - 16px);padding:.35rem;background:var(--surface);color:var(--ink);border:1px solid var(--line-2,var(--line));border-radius:12px;box-shadow:var(--shadow-lg)}
+.amenu button{display:flex;align-items:center;gap:.65rem;width:100%;min-height:44px;padding:.5rem .75rem;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.amenu button:hover,.amenu button:focus-visible{background:var(--surface-2,rgba(128,128,128,.12));outline:none}
+.amenu button.danger{color:var(--danger)}
+.amenu hr{border:0;border-top:1px solid var(--line);margin:.3rem .2rem}

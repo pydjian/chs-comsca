@@ -412,13 +412,13 @@ check('a member can open their own cycle statement', /Maria/.test(await p.textCo
 await p.click('.drawer [data-close]');
 await login('admin', PW);
 await p.evaluate(async () => { const D = await import('/js/domain.js'); const zid = await D.createMember({ memberNo: 'M-901', name: 'Zed Mistake', contact: '' }); const A = await import('/js/auth.js'); await A.createUser({ name: 'Zed Mistake', username: 'zedmistake', password: 'zed temp pass 1', role: 'member', memberId: zid }); await D.createMember({ memberNo: 'M-902', name: 'Maria Santos Copy', contact: '' }); });
-await go('members'); await p.fill('input[type=search]', 'Zed Mistake'); await p.waitForTimeout(500); await p.click('tr.click'); await p.waitForSelector('[data-fix]'); await p.click('[data-fix]'); await p.waitForSelector('.modal [name=confirm]');
+await go('members'); await p.fill('input[type=search]', 'Zed Mistake'); await p.waitForTimeout(500); await p.click('tr.click'); await p.waitForSelector('[data-more]'); await p.click('[data-more]'); await p.click('.amenu button:has-text("Fix an entry")'); await p.waitForSelector('.modal [name=confirm]');
 await p.fill('.modal [name=confirm]', 'wrong name'); await p.click('.modal .btn.danger, .modal .btn.primary'); await p.waitForTimeout(500);
 check('removal needs the exact name', /full name/i.test(await p.textContent('.modal')) && (await q1(`select count(*)::int n from members where member_no='M-901'`)).n === 1);
 await p.fill('.modal [name=confirm]', 'Zed Mistake'); await p.click('.modal .btn.danger, .modal .btn.primary'); await p.waitForTimeout(1200);
 check('a member entered by mistake is removed', (await q1(`select count(*)::int n from members where member_no='M-901'`)).n === 0);
 check('their unused login is removed with them', (await q1(`select count(*)::int n from profiles where username='zedmistake'`)).n === 0);
-await go('members'); await p.fill('input[type=search]', 'Maria Santos Copy'); await p.waitForTimeout(500); await p.click('tr.click'); await p.waitForSelector('[data-fix]'); await p.click('[data-fix]'); await p.waitForSelector('.modal [name=mode]');
+await go('members'); await p.fill('input[type=search]', 'Maria Santos Copy'); await p.waitForTimeout(500); await p.click('tr.click'); await p.waitForSelector('[data-more]'); await p.click('[data-more]'); await p.click('.amenu button:has-text("Fix an entry")'); await p.waitForSelector('.modal [name=mode]');
 await p.selectOption('.modal [name=mode]', 'merge'); await p.selectOption('.modal [name=keep]', { label: /Maria Santos \(M-001\)/.test('') ? '' : (await p.$$eval('.modal [name=keep] option', os => os.find(o => /M-001/.test(o.textContent)).textContent)) });
 await p.fill('.modal [name=confirm]', 'M-902'); await p.click('.modal .btn.danger, .modal .btn.primary'); await p.waitForTimeout(1200);
 check('a duplicate member is merged away', (await q1(`select count(*)::int n from members where member_no='M-902'`)).n === 0 && (await q1(`select count(*)::int n from audit_log where action='member.merge'`)).n === 1);
@@ -463,18 +463,18 @@ console.log('\nImport, payroll export, statements, notifications');
   const csv = await (async () => { const st = await dl.createReadStream(); let b = ''; for await (const c of st) b += c; return b; })();
   check('payroll export lists members and a TOTAL row', /M-001/.test(csv) && /TOTAL/.test(csv) && /Social Fund/.test(csv), csv.slice(0, 120));
 
-  await go('members'); await p.click('tr.click'); await p.waitForSelector('[data-stmt]');
-  await p.click('[data-stmt]'); await p.waitForSelector('.statement code');
+  await go('members'); await p.click('tr.click'); await p.waitForSelector('[data-docs]');
+  await p.click('[data-docs]'); await p.click('.amenu button:has-text("Statement of savings")'); await p.waitForSelector('.statement code');
   const code1 = await p.textContent('.statement code');
   check('statement shows a verification code', /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/.test(code1), code1);
   check('statement lists savings and loans sections', /Savings/.test(await p.textContent('.statement')) && /Loans/.test(await p.textContent('.statement')));
   await p.screenshot({ path: OUT + '22-statement.png' });
   await p.click('.drawer [data-close]'); await p.waitForTimeout(250);
-  await p.click('tr.click'); await p.waitForSelector('[data-stmt]'); await p.click('[data-stmt]'); await p.waitForSelector('.statement code');
+  await p.click('tr.click'); await p.waitForSelector('[data-docs]'); await p.click('[data-docs]'); await p.click('.amenu button:has-text("Statement of savings")'); await p.waitForSelector('.statement code');
   check('statement code is stable when nothing changed', (await p.textContent('.statement code')) === code1);
   await p.click('.drawer [data-close]'); await p.waitForTimeout(250);
 
-  await go('members'); await p.click('tr.click'); await p.waitForSelector('[data-lform]'); await p.click('[data-lform]'); await p.waitForSelector('.loan-form');
+  await go('members'); await p.click('tr.click'); await p.waitForSelector('[data-docs]'); await p.click('[data-docs]'); await p.click('.amenu button:has-text("Loan application form")'); await p.waitForSelector('.loan-form');
   await p.fill('.lf-inputs [name=amount]', '15,050.50'); await p.fill('.lf-inputs [name=purpose]', 'School fees'); await p.fill('.lf-names [name=chairman]', 'Juan Dela Cruz').catch(() => {});
   const lf = await p.textContent('.loan-form');
   check('loan form has Chairman, Record-keeper and Treasurer signatories', /Chairman/.test(lf) && /Record-keeper/.test(lf) && /Treasurer/.test(lf));
@@ -484,7 +484,7 @@ console.log('\nImport, payroll export, statements, notifications');
   await p.screenshot({ path: OUT + '31-loan-form.png' });
   await p.click('.drawer [data-close]'); await p.waitForTimeout(250);
 
-  await go('members'); await p.click('tr.click'); await p.waitForSelector('[data-stmt]'); await p.click('[data-stmt]'); await p.waitForSelector('.statement code');
+  await go('members'); await p.click('tr.click'); await p.waitForSelector('[data-docs]'); await p.click('[data-docs]'); await p.click('.amenu button:has-text("Statement of savings")'); await p.waitForSelector('.statement code');
   await p.evaluate(() => { window.print = () => { window.__printed = { overlay: document.body.classList.contains('print-overlay') }; }; });
   await p.click('.drawer [data-print]');
   check('printing a drawer hides the page behind it', (await p.evaluate(() => window.__printed))?.overlay === true);

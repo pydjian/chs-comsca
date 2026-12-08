@@ -356,6 +356,46 @@ export function drawer({ title, subtitle = '', body = '', footer = '' }) {
   };
 }
 
+/**
+ * actionMenu(button, items): a small pop-up list of actions that opens above (or below) `button`.
+ * items: [{ label, icon?, onClick, danger? } | { divider: true }]. Closes on a pick, Esc (without closing the drawer under it),
+ * or a tap outside. Arrow keys move between items.
+ */
+export function actionMenu(btn, items) {
+  btn.setAttribute('aria-haspopup', 'menu'); btn.setAttribute('aria-expanded', 'false');
+  let menu = null;
+  const close = (refocus = true) => {
+    if (!menu) return;
+    menu.remove(); menu = null; btn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', outside, true);
+    if (refocus) btn.focus();
+  };
+  const outside = e => { if (menu && !menu.contains(e.target) && !btn.contains(e.target)) close(false); };
+  const open = () => {
+    menu = h(`<div class="amenu" role="menu">${items.map((it, i) => it.divider ? '<hr>' :
+      `<button type="button" role="menuitem" class="${it.danger ? 'danger' : ''}" data-i="${i}">${it.icon ? icon(it.icon, 16) : ''}<span>${esc(it.label)}</span></button>`).join('')}</div>`);
+    (btn.closest('.drawer-wrap, .modal-wrap, .modal') || document.body).appendChild(menu);
+    btn.setAttribute('aria-expanded', 'true');
+    const r = btn.getBoundingClientRect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
+    const left = Math.max(8, Math.min(r.right - mw, innerWidth - mw - 8));
+    const above = r.top > mh + 16 || r.top > innerHeight - r.bottom;
+    menu.style.left = left + 'px'; menu.style.top = Math.max(8, above ? r.top - mh - 6 : r.bottom + 6) + 'px';
+    const btns = [...menu.querySelectorAll('button')];
+    menu.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const it = items[Number(b.dataset.i)]; close(false); it.onClick?.(); });
+    menu.addEventListener('keydown', e => {
+      const i = btns.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); btns[(i + 1) % btns.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); btns[(i - 1 + btns.length) % btns.length].focus(); }
+      else if (e.key === 'Tab') { close(false); }
+    });
+    document.addEventListener('pointerdown', outside, true);
+    btns[0]?.focus();
+  };
+  btn.addEventListener('click', () => (menu ? close() : open()));
+  return { close };
+}
+
 /* ---------------- Member picker (scales to 500+ members) ---------------- */
 
 /**
