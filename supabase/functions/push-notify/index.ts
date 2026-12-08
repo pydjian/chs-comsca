@@ -31,5 +31,5 @@ Deno.serve(async (req) => {
       },
     });
     return json(result);
-  } catch (e) { return json({ error: (e as Error).message }, 500); }
+  } catch (e) { console.error('push-notify', (e as Error).message); return json({ error: 'Something went wrong.' }, 500); }
 });
