@@ -1,3 +1,5 @@
 # Dependencies
 node_modules/
+keystore.properties
+comsca-release.jks
 

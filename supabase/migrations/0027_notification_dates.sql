@@ -1,4 +1,4 @@
--- Notifications now say the date of the transaction (the date it was recorded for), not only when it was posted.
+-- 0027 Notifications now say the date of the transaction (the date it was recorded for), not only when it was posted.
 drop function if exists public.rpc_transparency_feed(timestamptz);
 create function public.rpc_transparency_feed(p_since timestamptz default null)
 returns table (id text, kind text, amount bigint, member_name text, at timestamptz, tx_date date)
