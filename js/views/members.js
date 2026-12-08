@@ -5,7 +5,7 @@ import { openCycleSoa } from '../cyclesoa.js';
 import { openLoanForm } from '../loanform.js';
 import { openMemberCleanup } from '../membercleanup.js';
 import {
-  esc, money, icon, kpi, pageHeader, modal, confirmDialog, toast, drawer, badgeForStatus, emptyState,
+  esc, money, icon, kpi, pageHeader, modal, confirmDialog, toast, drawer, actionMenu, badgeForStatus, emptyState,
   paginate, pageSize, pagerHtml, bindPager, debounce, fmtDate, initials, alertBox, toCSV, download, pesosPlain,
 } from '../ui.js';
 import { can, createUser, resetPassword } from '../auth.js';
@@ -148,36 +148,44 @@ export async function renderMembers(mount, ctx) {
         </div>
         <div class="card">
           <div class="card-head"><h3>Details</h3></div>
-          <dl class="kv"><dt>Contact</dt><dd>${esc(m.contact || '—')}</dd><dt>Address</dt><dd>${esc(m.address || '—')}</dd>
+          <dl class="kv"><dt>Contact</dt><dd>${m.contact ? `<a href="tel:${esc(String(m.contact).replace(/[^0-9+]/g, ''))}">${esc(m.contact)}</a>` : '—'}</dd><dt>Address</dt><dd>${esc(m.address || '—')}</dd>
             <dt>Portal login</dt><dd>${login ? `${esc(login.username)} · ${login.status === 'active' ? 'active' : 'deactivated'}` : 'None'}</dd></dl>
         </div>`,
-      footer: `
-        <button class="btn" data-stmt>${icon('file', 16)}Statement</button><button class="btn" data-soa title="End-of-cycle statement of account">${icon('file', 16)}Cycle SOA</button>
-        <button class="btn" data-lform>${icon('printer', 16)}Loan form</button>
-        ${can('tx.post') && m.status === 'active' ? `<a class="btn primary" href="#/collections?member=${m.id}" data-x>${icon('banknote', 16)}Record contribution</a>` : ''}
-        ${can('loan.prepare') && m.status === 'active' ? `<a class="btn" href="#/loans?new=1&member=${m.id}" data-x>${icon('landmark', 16)}New loan</a>` : ''}
-        ${canManage ? `<button class="btn" data-edit>${icon('edit', 16)}Edit</button>` : ''}
-        ${canManage && !login ? `<button class="btn" data-login>${icon('key', 16)}Create login</button>` : ''}
-        ${can('user.manage') && login ? `<button class="btn" data-reset>${icon('key', 16)}Reset password</button>` : ''}
-        ${can('policy.manage') ? `<button class="btn outline-danger" data-fix title="Remove an entry made by mistake, or merge a duplicate">Fix entry…</button>` : ''}
-        ${canManage ? `<button class="btn ${m.status === 'active' ? 'outline-danger' : ''}" data-toggle>${m.status === 'active' ? 'Deactivate' : 'Reactivate'}</button>` : ''}`,
+      footer: `<div class="foot-stack">
+        ${(can('tx.post') || can('loan.prepare')) && m.status === 'active' ? `<div class="foot-main">
+          ${can('tx.post') ? `<a class="btn primary" href="#/collections?member=${m.id}" data-x>${icon('banknote', 16)}Record contribution</a>` : ''}
+          ${can('loan.prepare') ? `<a class="btn" href="#/loans?new=1&member=${m.id}" data-x>${icon('landmark', 16)}New loan</a>` : ''}</div>` : ''}
+        <div class="foot-sub">
+          <button class="btn" data-docs>${icon('file', 16)}Documents${icon('chevup', 14)}</button>
+          ${canManage ? `<button class="btn" data-edit>${icon('edit', 16)}Edit</button>` : ''}
+          ${canManage || can('user.manage') || can('policy.manage') ? `<button class="btn" data-more aria-label="More actions">${icon('more', 16)}More</button>` : ''}
+        </div></div>`,
     });
     d.foot.querySelectorAll('[data-x]').forEach(a => a.addEventListener('click', () => d.close()));
-    d.foot.querySelector('[data-lform]')?.addEventListener('click', () => { d.close(); openLoanForm({ memberId: m.id }); });
-    d.foot.querySelector('[data-soa]')?.addEventListener('click', async () => { try { d.close(); await openCycleSoa(m.id); } catch (e) { toast(e.message, 'error'); } });
-    d.foot.querySelector('[data-stmt]')?.addEventListener('click', () => { d.close(); openStatement(m.id); });
+    const openStmt = () => { d.close(); openStatement(m.id); };
+    const openSoa = async () => { try { d.close(); await openCycleSoa(m.id); } catch (e) { toast(e.message, 'error'); } };
+    const openLform = () => { d.close(); openLoanForm({ memberId: m.id }); };
+    actionMenu(d.foot.querySelector('[data-docs]'), [
+      { label: 'Statement of savings and loans', icon: 'file', onClick: openStmt },
+      { label: 'Cycle statement of account', icon: 'file', onClick: openSoa },
+      { label: 'Loan application form', icon: 'printer', onClick: openLform },
+    ]);
     d.foot.querySelector('[data-edit]')?.addEventListener('click', async () => { if (await editMember(m)) { d.close(); ctx.reload(); } });
-    d.foot.querySelector('[data-login]')?.addEventListener('click', async () => { if (await createLogin(m)) { d.close(); ctx.reload(); } });
-    d.foot.querySelector('[data-fix]')?.addEventListener('click', async () => { if (await openMemberCleanup(m)) { d.close(); ctx.reload(); } });
-    d.foot.querySelector('[data-reset]')?.addEventListener('click', () => resetPin(login));
-    d.foot.querySelector('[data-toggle]')?.addEventListener('click', async () => {
+    const toggleStatus = async () => {
       const next = m.status === 'active' ? 'inactive' : 'active';
       const warn = next === 'inactive' && (stmt.outstanding || stmt.balance)
         ? `${m.name} still has ${money(stmt.balance)} in savings${stmt.outstanding ? ` and ${money(stmt.outstanding)} in loans` : ''}. Deactivating does not remove or pay out anything; it only stops new transactions.` : '';
       if (!await confirmDialog(`${next === 'inactive' ? 'Deactivate' : 'Reactivate'} ${m.name}?`, { danger: next === 'inactive', confirmLabel: next === 'inactive' ? 'Deactivate' : 'Reactivate', detail: warn })) return;
       await updateMember(m.id, { status: next }, user);
       toast(`${m.name} is now ${next}.`, 'success'); d.close(); ctx.reload();
-    });
+    };
+    const more = [];
+    if (canManage && !login) more.push({ label: 'Create portal login', icon: 'key', onClick: async () => { if (await createLogin(m)) { d.close(); ctx.reload(); } } });
+    if (can('user.manage') && login) more.push({ label: 'Reset password', icon: 'key', onClick: () => resetPin(login) });
+    if (can('policy.manage')) more.push({ label: 'Fix an entry or merge a duplicate…', icon: 'history', onClick: async () => { if (await openMemberCleanup(m)) { d.close(); ctx.reload(); } } });
+    if (canManage) { if (more.length) more.push({ divider: true }); more.push({ label: m.status === 'active' ? 'Deactivate member' : 'Reactivate member', icon: m.status === 'active' ? 'circlex' : 'circlecheck', danger: m.status === 'active', onClick: toggleStatus }); }
+    const moreBtn = d.foot.querySelector('[data-more]');
+    if (moreBtn) { if (more.length) actionMenu(moreBtn, more); else moreBtn.remove(); }
   }
 
   /* ---------- Add / edit ---------- */
