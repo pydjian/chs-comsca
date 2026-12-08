@@ -1,6 +1,6 @@
 /* Identity via Supabase Auth. The browser only holds a short-lived token; the database decides what each role may do.
    CAPS below only decides which buttons and menu items to show — it is NOT the security boundary. */
-import { sb, emailFor, rpc, callFunction, friendly, rememberDevice } from './supa.js';
+import { sb, emailFor, rpc, callFunction, friendly, rememberDevice, setSignedIn } from './supa.js';
 import { invalidate } from './db.js';
 import { resetLedgerCache } from './ledger.js';
 
@@ -47,14 +47,19 @@ async function loadProfile(userId) {
 /** Resume a session left by a page refresh (tab-scoped), or null. */
 export async function restoreSession() {
   const c = await sb();
+  let hadStored = false; try { hadStored = Boolean(localStorage.getItem('comsca.auth') || sessionStorage.getItem('comsca.auth')); } catch { /* ignore */ }
   const { data } = await c.auth.getSession();
-  if (!data?.session) return null;
+  if (!data?.session) {
+    // A sign-in was stored on this device but could not be renewed (it expired while the app was closed): say so on the sign-in page.
+    if (hadStored) { try { sessionStorage.setItem('comsca.notice', 'Your session expired. Please sign in again.'); } catch { /* ignore */ } }
+    return null;
+  }
   { const t = Date.parse(data.session.user?.last_sign_in_at || ''); signedInAtMs = Number.isFinite(t) ? t : Date.now();
     if (rememberExpired(rememberDevice())) { await c.auth.signOut().catch(() => {}); try { sessionStorage.setItem('comsca.notice', `This device was remembered for ${rememberLimitDays()} days. Please sign in again.`); } catch { /* ignore */ } return null; } }
   if ((await assurance(c)).pending) { await c.auth.signOut().catch(() => {}); return null; }   // password-only session of a two-step account
   const p = await loadProfile(data.session.user.id).catch(() => null);
   if (!p || p.status !== 'active') { await c.auth.signOut().catch(() => {}); return null; }
-  current = p; return current;
+  current = p; setSignedIn(true); return current;
 }
 export function touchSession() { /* idle timeout is enforced in main.js; tokens refresh themselves */ }
 
@@ -73,7 +78,7 @@ async function finishLogin(c, userId) {
   const p = await loadProfile(userId).catch(() => null);
   if (!p) { await c.auth.signOut(); throw new Error('This account is not set up for the association. Ask the administrator.'); }
   if (p.status !== 'active') { await c.auth.signOut(); throw new Error('This account is deactivated. Ask the administrator.'); }
-  current = p; await noteSignInTime(c); invalidate(); resetLedgerCache(); return p;
+  current = p; setSignedIn(true); await noteSignInTime(c); invalidate(); resetLedgerCache(); return p;
 }
 
 /** Returns the signed-in profile, or { mfaRequired: true, factorId } when the account needs its authenticator code. */
@@ -131,7 +136,7 @@ export async function mfaDisable(factorId) {
 export async function resetUserMfa(userId) { return callFunction('admin-users', { action: 'reset_mfa', userId }); }
 
 export async function logout() {
-  current = null; invalidate(); resetLedgerCache();
+  current = null; setSignedIn(false); invalidate(); resetLedgerCache();
   try { const c = await sb(); await c.auth.signOut(); } catch { /* already signed out */ }
 }
 

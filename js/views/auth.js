@@ -165,9 +165,11 @@ export function renderSetup(root, onComplete) {
 /* ---------------- Sign in ---------------- */
 
 export function renderLogin(root, onSuccess) {
+  let notice = ''; try { notice = sessionStorage.getItem('comsca.notice') || ''; sessionStorage.removeItem('comsca.notice'); } catch { /* ignore */ }
   root.innerHTML = `
     <div class="auth-wrap"><form class="card auth-card" id="loginForm" novalidate>
       <div class="auth-brand"><img class="seal" src="icons/logo-128.png" alt="" width="72" height="72"><h1>CoMSCA</h1><small>Cabalinadan High School</small></div>
+      ${notice ? `<div class="alert info" role="status">${esc(notice)}</div>` : ''}
       <label>Username<input name="username" autocomplete="username" required autocapitalize="none" spellcheck="false" autofocus></label>
       ${pwdField('pin', 'Password')}
       <label class="check" style="margin-top:.2rem"><input type="checkbox" name="remember" ${rememberDevice() ? 'checked' : ''}> <span>Keep me signed in on this device<small class="hint" style="display:block">The two-step code is then only asked when you sign in here. Untick this on a shared computer.</small></span></label>

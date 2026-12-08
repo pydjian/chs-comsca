@@ -12,7 +12,7 @@ import {
 import { memberStatement, getPolicy, buildSchedule, activeCycle, loanOutstanding, createLoan, mySocialFund, emergencyInfo } from '../domain.js';
 import { byIndex, get, uid } from '../db.js';
 import { today } from '../ledger.js';
-import { bioSupported, bioEnabled, bioNoticeSeen, markBioNoticeSeen, enableBio, verifyBio } from '../biometric.js';
+import { bioSupported, bioEnabled, bioNoticeSeen, markBioNoticeSeen, enableBio } from '../biometric.js';
 import { openExtendRequest, cancelChange } from '../loanchange.js';
 import { all } from '../db.js';
 import { nextInstalment, loanOverdue, loanTotals } from '../queries.js';
@@ -91,7 +91,7 @@ export async function renderPortal(mount, ctx) {
           <button type="button" class="btn sm" id="qbToggle" aria-pressed="false">${icon('eye', 16)}<span>Show</span></button></div>
         <div class="qb-grid"><div><small>Total savings</small><div class="qb-val masked" id="qbSav" aria-live="polite">••••••</div><div class="hint" id="qbSavSub"></div></div>
           <div><small>Total loan balance</small><div class="qb-val masked" id="qbLoan" aria-live="polite">••••••</div><div class="hint" id="qbLoanSub"></div></div></div>
-        <div class="qb-foot hint">Hidden for your privacy. ${bioEnabled(user.id) ? 'Tap Show, then touch the fingerprint sensor.' : 'Tap Show to see them for 20 seconds.'}</div>
+        <div class="qb-foot hint">Hidden for your privacy. Tap Show to see them for 20 seconds.</div>
       </section>
       <section class="grid g4" aria-label="My balances">
         ${kpi({ label: 'Next payment', value: dueNext ? money(dueNext.n.owed) : '—', sub: dueNext ? `Due ${fmtDate(dueNext.n.dueDate)}` : 'Nothing due', tone: overdue ? 'danger' : '', ic: 'calendar' })}
@@ -243,13 +243,12 @@ export async function renderPortal(mount, ctx) {
     };
     const reveal = async () => {
       if (shown) return paintQb(false);
-      if (bioEnabled(user.id) && !(await verifyBio(user.id))) { toast('Fingerprint not recognised.', 'warn'); return; }
-      paintQb(true);
+      paintQb(true);       // the fingerprint (if on) already unlocked the app; Show is just a privacy cover, so no second check
     };
     btn.addEventListener('click', reveal);
     const away = () => { if (!qb.isConnected) document.removeEventListener('visibilitychange', away); else if (document.hidden) paintQb(false); };
     document.addEventListener('visibilitychange', away);
-    if (ctx.params?.get?.('quick') && bioEnabled(user.id)) reveal();      // the "Quick balance" shortcut: straight to the fingerprint prompt
+    if (ctx.params?.get?.('quick') && bioEnabled(user.id)) reveal();      // the "Quick balance" shortcut on a fingerprint-protected phone: the app has just been unlocked, so show
   }
   mount.querySelector('#bioOn')?.addEventListener('click', async e => {
     e.currentTarget.disabled = true;

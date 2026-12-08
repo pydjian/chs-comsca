@@ -798,6 +798,10 @@ console.log('\nFingerprint unlock and Quick balance');
   check('the offer disappears once it is on', (await p.$$('#bioOffer')).length === 0);
   await p.click('#meBtn'); check('the account menu shows it is on', /Fingerprint unlock: On/.test(await p.textContent('#meMenu'))); await p.keyboard.press('Escape');
 
+  await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false });
+  await p.waitForSelector('#qb'); await p.click('#qbToggle'); await p.waitForTimeout(250);
+  check('Show does not ask for the fingerprint again once the app is unlocked', /₱2,000\.00/.test(await p.textContent('#qb')) && await p.isVisible('#qbToggle') && (await p.$$('.bio-lock')).length === 0);
+  await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: true });
   await p.reload(); await p.waitForTimeout(1200);
   check('reopening the app unlocks with the fingerprint', (await p.$$('.bio-lock')).length === 0 && await p.isVisible('#meBtn'));
   await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false });
@@ -812,7 +816,7 @@ console.log('\nFingerprint unlock and Quick balance');
   await login('m001', 'maria member pass'); await p.waitForTimeout(500);
   check('a fresh password sign-in is not asked for the fingerprint', (await p.$$('.bio-lock')).length === 0 && await p.isVisible('#meBtn'));
   await p.goto(BASE + 'index.html#/me?quick=1'); await p.waitForSelector('#qb'); await p.waitForTimeout(1500);
-  check('the Quick balance shortcut goes straight to the fingerprint check, then shows the amounts', /₱2,000\.00/.test(await p.textContent('#qb')));
+  check('the Quick balance shortcut shows the amounts on a fingerprint-protected phone', /₱2,000\.00/.test(await p.textContent('#qb')));
   await p.click('#meBtn'); await p.click('#bioMenu'); await p.waitForSelector('.modal'); await p.click('.modal .btn.primary, .modal .btn.danger'); await p.waitForTimeout(500);
   check('it can be turned off again', !(await p.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('comsca.bio.') && !k.includes('.seen.')))));
   await go('me'); await p.waitForSelector('#qb'); await p.click('#qbToggle'); await p.waitForTimeout(200);
@@ -864,6 +868,30 @@ console.log('\nAcknowledgement receipts');
   await p.evaluate(() => localStorage.removeItem('comsca.theme'));
   const au2 = await q1(`select count(*)::int n from audit_log where action='receipt.issue'`);
   check('issued receipts are in the audit trail', au2.n >= 2, JSON.stringify(au2));
+}
+
+console.log('\nSigned out while the app is open');
+{
+  // 1) the server-side session disappears under an open page (expired refresh token, signed out on another tab, phone asleep)
+  await login('tess', 'tess treasurer pw'); await go('loans');
+  await p.evaluate(async () => { const c = await (await import('/js/supa.js')).sb(); await c.auth.signOut({ scope: 'local' }); });
+  await p.click('a[href="#/collections"]').catch(() => {}); await p.waitForSelector('#loginForm', { timeout: 8000 });
+  const lt = await p.textContent('body');
+  check('a lost session returns to the sign-in page, not a blank page with an error', !/Something went wrong|permission/i.test(lt) && /session expired/i.test(lt), lt.replace(/\s+/g, ' ').slice(0, 160));
+  check('the cover is gone and the sign-in page is usable', (await p.$$('.signing-out')).length === 0 && await p.isEnabled('#loginForm [type=submit]'));
+  await p.screenshot({ path: OUT + '50-session-expired.png' });
+  // 2) inactivity on a shared computer (Keep me signed in off)
+  await p.evaluate(() => localStorage.setItem('comsca.remember', 'no'));
+  await login('tess', 'tess treasurer pw'); await go('loans'); await p.click('body'); await p.waitForTimeout(300);
+  await p.evaluate(() => { const real = Date.now; window.__realNow = real; Date.now = () => real() + 11 * 60_000; document.dispatchEvent(new Event('visibilitychange')); });
+  await p.waitForSelector('#loginForm', { timeout: 8000 });
+  await p.evaluate(() => { Date.now = window.__realNow; });
+  const it = await p.textContent('body');
+  check('inactivity signs out to the sign-in page with the reason shown', /10 minutes of inactivity/.test(it) && !/Something went wrong/.test(it), it.replace(/\s+/g, ' ').slice(0, 160));
+  await p.evaluate(() => localStorage.removeItem('comsca.remember'));
+  // 3) after signing in again the app works normally
+  await login('tess', 'tess treasurer pw'); await go('loans'); await p.waitForTimeout(500);
+  check('signing in again afterwards shows real pages', await p.isVisible('#meBtn') && !/Something went wrong/.test(await p.textContent('#view')));
 }
 
 console.log('\nOperations improvements');

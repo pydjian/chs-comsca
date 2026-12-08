@@ -58,18 +58,27 @@ const homeFor = u => (u.role === 'member' ? '#/me' : '#/dashboard');
 /* Timers stop while a phone sleeps or a tab is frozen, so also compare the wall clock whenever the app wakes or on a slow tick. */
 /* The idle lock is only for devices where "Keep me signed in" is off (shared computers). On a remembered device the sign-in stays until Sign out.
    It also stays disarmed until the app has finished loading after a sign-in, so time spent on the sign-in screen can't count against the new session. */
+/* One way out for every kind of "you are signed out now" (inactivity, remembered-device limit, expired or lost session): cover the screen at once so
+   half-loaded pages and their errors are never seen, drop any page still loading, sign out, and land on the sign-in page with the reason shown there. */
+let ending = false;
+async function endSession(message) {
+  if (ending) return; ending = true;
+  renderToken++; clearTimeout(idleTimer); clearTimeout(warnTimer); warnToast?.remove(); warnToast = null; idleArmed = false;
+  document.body.insertAdjacentHTML('beforeend', '<div class="signing-out" role="status" aria-live="polite"><span class="spinner"></span><span>Signing you out…</span></div>');
+  try { try { sessionStorage.setItem('comsca.notice', message); } catch { /* ignore */ } await logout(); await boot(); }
+  finally { document.querySelector('.signing-out')?.remove(); ending = false; }
+}
 function idleExpired() { return idleArmed && Boolean(session()) && !rememberDevice() && Date.now() - lastActive >= IDLE_LIMIT_MS; }
 function checkIdle() {
   if (!idleExpired()) return;
   clearTimeout(idleTimer); clearTimeout(warnTimer); warnToast?.remove(); warnToast = null;
-  logout().then(boot).then(() => toast('Signed out after 10 minutes of inactivity.', 'info'));
+  endSession('You were signed out after 10 minutes of inactivity. Please sign in again.');
 }
 /* Remembered devices: sign out once the officers' day limit (Settings → Users & access) has passed since the last password sign-in. */
 function checkRemembered() {
   if (!session() || !rememberExpired(rememberDevice())) return;
   const days = rememberLimitDays();
-  clearTimeout(idleTimer); clearTimeout(warnTimer); warnToast?.remove(); warnToast = null;
-  logout().then(boot).then(() => toast(`This device was remembered for ${days} days. Please sign in again.`, 'info'));
+  endSession(`This device was remembered for ${days} days. Please sign in again.`);
 }
 function checkSession() { checkIdle(); checkRemembered(); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkSession(); });
@@ -166,7 +175,7 @@ async function signOut() {
 }
 window.addEventListener('comsca:session-expired', async () => {
   if (!session()) return;
-  await logout(); await boot(); toast('Your session expired. Please sign in again.', 'warn');
+  await endSession('Your session expired. Please sign in again.');
 });
 
 function buildShell() {
@@ -405,8 +414,9 @@ async function route() {
     view.scrollTop = 0; window.scrollTo(0, 0);
     view.focus({ preventScroll: true });
   } catch (e) {
-    console.error(e);
+    if (!e?.sessionExpired) console.error(e);
     if (token !== renderToken) return;
+    if (e?.sessionExpired || !session()) return;      // the sign-out handler is already taking the person to the sign-in page
     holder.innerHTML = `<div class="card"><h2>Something went wrong</h2><p class="err">${esc(e.message)}</p>
       <div class="form-actions"><button class="btn primary" id="retry">Try again</button></div></div>`;
     holder.querySelector('#retry').addEventListener('click', route);
@@ -439,7 +449,6 @@ async function boot() {
     document.title = 'Sign in · CoMSCA';
     hideLock();
     renderLogin(app, () => { skipLock = true; boot(); });
-    try { const n = sessionStorage.getItem('comsca.notice'); if (n) { sessionStorage.removeItem('comsca.notice'); toast(n, 'info'); } } catch { /* ignore */ }
     return;
   }
   const user = session();

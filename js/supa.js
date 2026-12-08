@@ -22,14 +22,28 @@ export async function sb() {
   client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, storageKey: 'comsca.auth', storage: authStore },
   });
+  client.auth.onAuthStateChange?.(event => { if (event === 'SIGNED_OUT' && signedIn) window.dispatchEvent(new CustomEvent('comsca:session-expired')); });
   return client;
 }
 
 /** Turn transport / database errors into something a treasurer can act on. */
+/* Is someone signed in (as far as the app knows)? If the server-side session disappears under a signed-in app (a refresh token that
+   expired while the phone slept, a sign-out on another tab), every request would otherwise fail with "permission denied" or return empty
+   lists and the pages would look blank. So requests check first, and the app is sent back to the sign-in page. */
+let signedIn = false;
+export const setSignedIn = v => { signedIn = Boolean(v); };
+async function sessionAlive(c) {
+  if (!signedIn) return true;
+  try { const { data } = await c.auth.getSession(); if (data?.session) return true; } catch { /* treat as gone */ }
+  window.dispatchEvent(new CustomEvent('comsca:session-expired'));
+  return false;
+}
+const expiredError = () => Object.assign(new Error('Your session has expired. Please sign in again.'), { sessionExpired: true });
+
 export function friendly(err) {
   const msg = String(err?.message || err || 'Something went wrong.');
   if (/failed to fetch|networkerror|load failed/i.test(msg)) return new Error('Cannot reach the server. Check your internet connection and try again.');
-  if (/jwt|not signed in|refresh token/i.test(msg)) { window.dispatchEvent(new CustomEvent('comsca:session-expired')); return new Error('Your session has expired. Please sign in again.'); }
+  if (/jwt|not signed in|refresh token/i.test(msg)) { window.dispatchEvent(new CustomEvent('comsca:session-expired')); return expiredError(); }
   if (/permission denied|row-level security/i.test(msg)) return new Error('You do not have permission to do that.');
   if (/violates check constraint|violates foreign key|violates unique/i.test(msg)) return new Error('That change was rejected by the database rules. Please review the entries.');
   return new Error(msg.replace(/^error:\s*/i, ''));
@@ -37,6 +51,7 @@ export function friendly(err) {
 
 export async function rpc(name, args = {}) {
   const c = await sb();
+  if (!await sessionAlive(c)) throw expiredError();
   let res;
   try { res = await c.rpc(name, args); } catch (e) { throw friendly(e); }
   if (res.error) throw friendly(res.error);
@@ -46,6 +61,7 @@ export async function rpc(name, args = {}) {
 /** Read a whole table in pages of 1000 (PostgREST's default cap). */
 export async function selectAll(table, orderBy = null) {
   const c = await sb();
+  if (!await sessionAlive(c)) throw expiredError();
   const out = [];
   for (let from = 0; ; from += 1000) {
     let q = c.from(table).select('*').range(from, from + 999);
@@ -61,6 +77,7 @@ export async function selectAll(table, orderBy = null) {
 
 export async function callFunction(name, body) {
   const c = await sb();
+  if (!await sessionAlive(c)) throw expiredError();
   let res;
   try { res = await c.functions.invoke(name, { body }); } catch (e) { throw friendly(e); }
   if (res.error) {
