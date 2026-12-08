@@ -59,7 +59,7 @@ export async function renderMembers(mount, ctx) {
     <div class="card flush">
       <div class="card-head" style="gap:.6rem">
         <div class="toolbar" style="flex:1">
-          <div class="search">${icon('search', 16)}<input id="q" type="search" placeholder="Search name, member no. or contact" value="${esc(st.q)}" aria-label="Search members"></div>
+          <div class="search">${icon('search', 16)}<input id="q" type="search" placeholder="Search name, no. or contact" value="${esc(st.q)}" aria-label="Search members"></div>
           <select id="fStatus" aria-label="Status"><option value="active">Active</option><option value="inactive">Inactive</option><option value="all">All statuses</option></select>
           <select id="fFilter" aria-label="Filter"><option value="all">Everyone</option><option value="loans">Has active loan</option><option value="overdue">Overdue loan</option><option value="nosavings">No savings yet</option></select>
           <select id="fSort" aria-label="Sort"><option value="no">Sort: Member no.</option><option value="name">Sort: Name</option><option value="savings">Sort: Savings (high)</option><option value="loan">Sort: Loan balance (high)</option></select>

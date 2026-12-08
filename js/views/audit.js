@@ -79,7 +79,7 @@ export async function renderAudit(mount, ctx) {
   function paint() {
     const list = filtered(); const p = paginate(list, A.page, pageSize(25)); A.page = p.page;
     const el = mount.querySelector('#alist');
-    el.innerHTML = list.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable">
+    el.innerHTML = list.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable compact">
       <thead><tr><th>When</th><th>Event</th><th>By</th><th>Details</th><th class="hide-m">#</th></tr></thead>
       <tbody>${p.rows.map(r => `<tr class="click" tabindex="0" data-id="${r.id}">
         <td class="lead" data-label="When">${esc(fmtDateTime(r.at))}</td>

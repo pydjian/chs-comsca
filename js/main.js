@@ -532,3 +532,19 @@ async function openBell() {
     actions: [{ label: 'Close' }],
   });
 }
+
+/* Tab strips that scroll sideways: fade the right edge only while there is more to reach, and bring the active tab into view. */
+(() => {
+  let queued = false;
+  const update = () => {
+    queued = false;
+    document.querySelectorAll('.tabs').forEach(t => {
+      if (!t.dataset.hinted) { t.dataset.hinted = '1'; t.addEventListener('scroll', schedule, { passive: true }); t.querySelector('[aria-selected=true], .active')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }
+      t.classList.toggle('more', t.scrollWidth - t.clientWidth - t.scrollLeft > 4);
+    });
+  };
+  function schedule() { if (!queued) { queued = true; requestAnimationFrame(update); } }
+  new MutationObserver(schedule).observe(document.getElementById('app'), { childList: true, subtree: true });
+  window.addEventListener('resize', schedule);
+  schedule();
+})();

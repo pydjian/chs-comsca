@@ -375,7 +375,7 @@ export function memberPicker(host, { members, name = 'memberId', value = '', onC
     <div data-picked></div>
     <div data-search class="search" style="max-width:none"><span style="position:absolute;left:.75rem;top:50%;transform:translateY(-50%);color:var(--muted)">${icon('search', 16)}</span>
       <input type="text" role="combobox" aria-expanded="false" aria-controls="${uidp}-lb" aria-labelledby="${uidp}-l" aria-autocomplete="list" autocomplete="off"
-        placeholder="Search name or member no…" ${required && !selected ? 'required' : ''}></div>
+        placeholder="Search name or member no." ${required && !selected ? 'required' : ''}></div>
     <div class="list" id="${uidp}-lb" role="listbox" hidden></div>`;
 
   const hidden = host.querySelector('input[type=hidden]');

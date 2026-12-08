@@ -134,7 +134,7 @@ export async function renderDashboard(mount, ctx) {
       </dl>
       ${cycle && thisMonth.of ? `<div style="margin-top:.9rem"><div class="hint" style="display:flex;justify-content:space-between"><span>Contributed this month</span><b>${paid} of ${thisMonth.of} members</b></div>
         <div class="progress gold" style="margin-top:.35rem" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Members who contributed this month"><i style="width:${pct}%"></i></div>
-        ${thisMonth.missing && can('tx.post') ? `<p class="hint" style="margin-top:.5rem"><a href="#/collections">${plural(thisMonth.missing, 'member')} still to collect from ${icon('right', 12)}</a></p>` : ''}</div>` : ''}
+        ${thisMonth.missing && can('tx.post') ? `<p class="hint" style="margin-top:.5rem"><a class="link-tap" href="#/collections">${plural(thisMonth.missing, 'member')} still to collect from ${icon('right', 12)}</a></p>` : ''}</div>` : ''}
     </div>`;
 
   const cycleCard = cycle ? `<div class="card">
@@ -183,7 +183,7 @@ export async function renderDashboard(mount, ctx) {
         </div>
         <div class="card flush">
           <div class="card-head"><h3>Recent transactions</h3><div class="spacer"></div>${can('report.view') ? `<a class="btn sm ghost" href="#/reports">All reports ${icon('right', 14)}</a>` : ''}</div>
-          ${recent.length ? `<div class="tbl-wrap"><table class="rtable">
+          ${recent.length ? `<div class="tbl-wrap"><table class="rtable compact">
             <thead><tr><th>Date</th><th>Type</th><th>Description</th><th class="num">Amount</th></tr></thead>
             <tbody>${recent.map(r => `<tr>
               <td data-label="Date">${fmtDate(r.date)}</td>

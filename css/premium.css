@@ -611,3 +611,48 @@ table.yr tr.yr-total td{font-weight:700;border-top:1.5px solid #111;border-botto
 
 /* ---- Signing-out cover ---- */
 .signing-out{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;gap:.7rem;background:var(--bg,#f4f5f1);color:var(--ink,#16302a);font-weight:600}
+
+/* ---- Mobile polish (phone audit) ---- */
+.combo .search input,.field .search input{padding-left:2.4rem}
+@media (max-width:980px){
+  .bottom-nav a,.bottom-nav button{font-size:.75rem}
+}
+@media (max-width:640px){
+  /* readable small print */
+  .brand-m small,.topbar small{font-size:.75rem}
+  .bell-dot{font-size:.72rem}
+  .rtable td::before{font-size:.72rem}
+  /* touch targets: 44px */
+  .topbar .bell{width:44px;height:44px;min-width:44px;min-height:44px}
+  .topbar .brand-m .bm-t small{font-size:.75rem}
+  .badge{font-size:.75rem}
+  .kpi .label,.hero-label{font-size:.72rem}
+  .install-pill{width:44px;min-width:44px;height:44px}
+  .pager .btn,.pager button{min-height:44px;min-width:44px}
+  .check{min-height:44px}
+  .sheet-bar #barClear{min-height:40px;padding:.4rem .9rem}
+  .link-tap{display:inline-flex;align-items:center;min-height:44px}
+  .kpi .sub a{display:inline-block;padding:.5rem 0}
+  /* tabs: hint appears only while there is more to scroll to */
+  .tabs{-webkit-mask-image:none;mask-image:none;padding-right:0}
+  .tabs.more{-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent)}
+  .tab{padding-inline:.8rem}
+  /* filters */
+  #fSort{grid-column:1/-1}
+  .toolbar:has(label) select{grid-column:1/-1}
+  /* compact list rows (Dashboard recent transactions, Audit trail) */
+  .rtable.compact tr{grid-template-columns:minmax(0,1fr) auto;gap:.2rem .8rem;padding:.7rem 1rem}
+  .rtable.compact td::before{display:none}
+  .rtable.compact td.lead{padding:0;font-size:.95rem}
+  .rtable.compact td[data-label=Description]{grid-area:1/1}
+  .rtable.compact td[data-label=Amount]{grid-area:1/2;text-align:right}
+  .rtable.compact td[data-label=Date]{grid-area:2/1;font-size:.8rem;color:var(--muted)}
+  .rtable.compact td[data-label=Type]{grid-area:2/2}
+  .rtable.compact td[data-label=Event]{grid-area:1/1}
+  .rtable.compact td[data-label=When]{grid-area:1/2;font-size:.78rem;color:var(--muted);text-align:right;padding:0}
+  .rtable.compact td[data-label=By]{grid-area:2/1/auto/3;font-size:.8rem;color:var(--muted)}
+  .rtable.compact td[data-label=By]::before{display:inline;content:"By ";margin:0;font-size:inherit;letter-spacing:0;text-transform:none;font-weight:500}
+  .rtable.compact td.full{grid-area:3/1/auto/3}
+  /* buttons in a card's action row fill the width */
+  .row.full-m>.btn{flex:1 1 100%}
+}

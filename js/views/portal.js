@@ -113,7 +113,7 @@ export async function renderPortal(mount, ctx) {
             <label>Term (months)<input name="term" type="number" min="1" max="60" value="${policy.loanTermMonths}"></label>
           </form>
           <div id="estOut" class="receipt" style="margin-top:.8rem"></div>
-          <div class="row" style="margin-top:.8rem"><button class="btn primary" id="reqLoan" ${cycle && (capacity > 0 || emg.available) ? '' : 'disabled'}>${icon('landmark', 16)}Request a loan</button>
+          <div class="row full-m" style="margin-top:.8rem"><button class="btn primary" id="reqLoan" ${cycle && (capacity > 0 || emg.available) ? '' : 'disabled'}>${icon('landmark', 16)}Request a loan</button>
             <button class="btn" id="printForm">${icon('printer', 16)}Print application form</button></div>
           ${policy.emergencyLoanMax > 0 ? `<p class="hint" style="margin-top:.6rem"><b>Emergency loan:</b> ${emg.used ? 'you have already used this cycle’s emergency loan.' : `once per cycle you may borrow up to <b>${money(policy.emergencyLoanMax)}</b> for an urgent need, even if that is more than your usual limit.`}</p>` : ''}
           <p class="hint" style="margin-top:.6rem">${cycle ? (capacity > 0 ? 'Your request goes to the officers for approval. Nothing is paid out until it is approved and released.' : emg.available ? 'You have no regular borrowing room right now, but you can still ask for an emergency loan.' : 'You have no borrowing room right now.') : 'No cycle is open right now.'}</p>
