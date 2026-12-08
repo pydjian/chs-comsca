@@ -89,6 +89,17 @@
   --ink:#111; --ink-2:#222; --muted:#555; --line:#ddd; --line-2:#ccc; --surface:#fff; --surface-2:#f6f6f6; --brand:#0a3d2f; --brand-2:#13684c;
   background:#fff;color:#111}
 [data-theme=dark] .loan-form code,[data-theme=dark] .loan-form input,[data-theme=dark] .loan-form td,[data-theme=dark] .loan-form th{color:#111;background:transparent;border-color:#ccc}
+
+/* depth: a darker page, cards that lift off it (lighter top edge, soft deep shadow), and gold kept for what matters.
+   Card edges stay neutral so the gold in the sidebar, the Funds Held card and hover states still means something.
+   To try gold card edges instead, set --card-edge to rgba(217,178,90,.30). */
+:root[data-theme=dark]{--bg:#090f0c;--surface:#131e18;--surface-2:#182621;--card-edge:#22362d;--card-top:#18271f;--card-bottom:#121d17}
+[data-theme=dark] .card:not(.tint),[data-theme=dark] .kpi{background:linear-gradient(180deg,var(--card-top) 0%,var(--card-bottom) 100%);border-color:var(--card-edge);box-shadow:inset 0 1px 0 rgba(255,255,255,.055),0 1px 2px rgba(0,0,0,.55),0 16px 32px -16px rgba(0,0,0,.9)}
+[data-theme=dark] .card.tint{border-color:var(--card-edge);box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 1px 2px rgba(0,0,0,.45)}
+[data-theme=dark] a.card:hover,[data-theme=dark] .card.click:hover,[data-theme=dark] .kpi:hover,[data-theme=dark] .card:focus-within:has(:focus-visible){border-color:rgba(217,178,90,.45)}
+[data-theme=dark] .hero{box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 0 0 1px rgba(217,178,90,.28),0 18px 40px -16px rgba(0,0,0,.9)}
+[data-theme=dark] .drawer,[data-theme=dark] .modal{border-color:var(--card-edge);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),var(--shadow-lg)}
+[data-theme=dark] .tbl-wrap{border-color:var(--card-edge)}
 }
 
 /* appearance switch (all themes) */
