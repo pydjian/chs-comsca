@@ -62,7 +62,7 @@ export async function openReceipt(kind, id) {
   const org = (await getPolicy().catch(() => null))?.orgName || 'CoMSCA';
   const names = await signatoryNames().catch(() => ({}));
   const html = receiptHtml(r, { org, names });
-  await modal({ title: `Receipt ${r.no}`, subtitle: `${r.member_name} · ${money(r.amount)}`, size: 'lg', body: html,
+  await modal({ title: `Receipt ${r.no}`, subtitle: `${esc(r.member_name)} · ${money(r.amount)}`, size: 'lg', body: html,
     actions: [{ label: 'Close', value: false },
       ...(navigator.share ? [{ label: 'Share', onClick: async () => { try { await navigator.share({ title: `Receipt ${r.no}`, text: textSummary(r, org) }); } catch { /* cancelled */ } return false; } }] : []),
       { label: 'Print / Save as PDF', kind: 'primary', onClick: async api => { printPage(api.root.querySelector('.loan-form')); return false; } }] });

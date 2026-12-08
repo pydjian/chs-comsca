@@ -476,7 +476,8 @@ if ('serviceWorker' in navigator) {
 
 boot().catch(err => {
   console.error(err);
-  app.innerHTML = `<div class="boot"><p class="err">Failed to start: ${esc(err.message)}</p><button class="btn primary" onclick="location.reload()">Reload</button></div>`;
+  app.innerHTML = `<div class="boot"><p class="err">Failed to start: ${esc(err.message)}</p><button class="btn primary" id="reloadBtn">Reload</button></div>`;
+  document.getElementById('reloadBtn')?.addEventListener('click', () => location.reload());
 });
 
 

@@ -934,6 +934,22 @@ console.log('\nOperations improvements');
 const v = await q1(`select (public.rpc_verify_integrity()->>'ok') ok`).catch(() => null);
 const bal = await q1(`select sum(debit_total)::bigint d, sum(credit_total)::bigint c from account_balances`);
 check('ledger balances (debits = credits)', Number(bal.d) === Number(bal.c));
+console.log('\nNames typed by officers are shown as text, never as page code');
+{
+  const mark = errs.length;
+  const X = '<img src=x id=pwn>';
+  await login('admin', PW);
+  await p.evaluate(async X => { const D = await import('/js/domain.js'); await D.createCycle({ name: 'Cycle 2027', startDate: '2026-10-20', months: 3 }).catch(() => {}); const id = await D.createMember({ memberNo: 'M-998', name: 'Evil ' + X, contact: X }); await D.recordContribution({ memberId: id, amount: 50000, method: 'cash', date: '2026-10-28', note: X }); }, X);
+  await go('collections'); await p.click('[data-tab=history]'); await p.waitForTimeout(500);
+  const row = p.locator('tr', { hasText: 'Evil' }).first();
+  await row.locator('[data-receipt]').click(); await p.waitForSelector('.modal'); await p.waitForTimeout(500);
+  check('receipt window shows the name as text', (await p.$('#pwn')) === null && /Evil <img/.test(await p.textContent('.modal-head')));
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+  await row.locator('[data-rev]').click(); await p.waitForSelector('.modal'); await p.waitForTimeout(300);
+  check('reverse window shows the name as text', (await p.$('#pwn')) === null && /Evil <img/.test(await p.textContent('.modal-head')));
+  await p.keyboard.press('Escape');
+  errs.length = mark;   // the trapped image is expected to complain about its address
+}
 console.log('\nBrowser console errors:', JSON.stringify(errs.filter(e => !/favicon|Failed to load resource/.test(e))));
 check('no console errors', errs.filter(e => !/favicon|Failed to load resource/.test(e)).length === 0);
 console.log(`\n${pass} passed, ${fail} failed. Screenshots in ${OUT}`);

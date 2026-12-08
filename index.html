@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co https://cdn.jsdelivr.net; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="description" content="Savings, loans and collections for the Cabalinadan High School CoMSCA.">
 <meta name="theme-color" content="#0a3d2f">
@@ -22,10 +23,7 @@
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/premium.css">
 <link rel="stylesheet" href="css/dark.css">
-<script>
-/* Set the saved light/dark choice before the first paint (full logic lives in js/theme.js). */
-(function(){try{var p=localStorage.getItem("comsca.theme"),d=p==="dark"||(p!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches),r=document.documentElement;r.dataset.theme=d?"dark":"light";r.style.colorScheme=d?"dark":"light";var m=document.querySelector("meta[name=theme-color]");if(m)m.setAttribute("content",d?"#08201a":"#0a3d2f")}catch(e){}})();
-</script>
+<script src="js/theme-init.js"></script>
 <title>CoMSCA · Cabalinadan High School</title>
 </head>
 <body>

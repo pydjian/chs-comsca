@@ -596,7 +596,7 @@ function paintHistory(pane, { savings, memberOf, cycle, ctx, mount }) {
     pane.querySelectorAll('[data-rev]').forEach(b => b.addEventListener('click', async () => {
       const tx = savings.find(x => x.id === b.dataset.rev); const m = memberOf.get(tx.memberId); let done = false;
       await modal({ title: 'Reverse this entry?', size: 'sm',
-        subtitle: `${tx.type === 'withdrawal' ? 'Withdrawal' : 'Contribution'} of ${money(tx.amount)} · ${m?.name || ''} · ${fmtDate(tx.date)}`,
+        subtitle: `${tx.type === 'withdrawal' ? 'Withdrawal' : 'Contribution'} of ${money(tx.amount)} · ${esc(m?.name || '')} · ${fmtDate(tx.date)}`,
         body: `<p class="hint">The original stays on record. A matching opposite entry is posted so the books stay balanced and the correction is traceable.</p>
           <label>Reason<input name="why" required minlength="5" autocomplete="off" placeholder="e.g. Entered under the wrong member"></label>`,
         actions: [{ label: 'Cancel', value: false }, { label: 'Reverse entry', kind: 'danger', onClick: async api => { await reverseSavings(tx.id, api.form.elements.why.value.trim()); done = true; } }] });
