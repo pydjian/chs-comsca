@@ -10,6 +10,14 @@ Scope: the Postgres schema and `rpc_*` functions (migrations 0001–0028), the t
 | 2 | **No Content-Security-Policy.** Nothing limited what a page could load or run, so any injection bug (like #1) had full reach, including the saved sign-in token. | Medium | Added a CSP: scripts only from the app itself and jsDelivr (for the Supabase library), connections only to Supabase, no plug-ins, no inline scripts. The inline theme script moved to `js/theme-init.js` and the one inline click handler was removed. |
 | 3 | **Push endpoint accepted any https:// address.** The `push-notify` function sends a request to every stored endpoint, so a signed-in user could point the server at an address of their choosing (server-side request forgery, blind). | Medium | Migration `0029_push_endpoint_allowlist.sql`: only the real browser push services are accepted (Google/FCM, Mozilla, Apple, Windows). Existing odd rows are removed. Tests cover look-alike hosts and internal addresses. |
 
+## Fixed in a follow-up (9 December 2026)
+
+| Was recommendation | Change |
+|---|---|
+| 3. Administrators could reset another administrator's password | The `admin-users` function now refuses to reset another administrator's password or two-step verification (HTTP 403), and the Users table no longer shows those buttons for other administrators. An administrator can still change their own password (Account → Change password). If an administrator is truly locked out, the project owner resets it in the Supabase dashboard. |
+| 6. Self-reported audit lines had no limit | Migration `0030_audit_log_limits.sql`: at most 5 "password changed" and 5 "two-step changed" lines per person per hour; extra calls are ignored quietly. |
+| 7. Edge Functions echoed internal error text | `admin-users` and `push-notify` now return plain sentences for anything unexpected and log the detail on the server (Supabase → Edge Functions → Logs). Messages written for people (password too short, username taken, and so on) still come through. |
+
 ## Checked and found sound
 
 - Every table has row-level security on. Browsers can read only what their role allows and cannot write to any table directly; every change goes through an `rpc_*` function.
@@ -26,8 +34,5 @@ Scope: the Postgres schema and `rpc_*` functions (migrations 0001–0028), the t
 
 1. **Make two-step verification mandatory for administrators and treasurers.** Today it is optional: a staff account without it is protected by its password alone, and that account can post money. This is the biggest remaining risk. It needs a forced "set up two-step verification" screen at next sign-in so nobody is locked out.
 2. **Host the Supabase library yourself.** `js/supa.js` loads it from jsDelivr at run time with no integrity check. If that CDN were ever compromised, the attacker's script would see every sign-in. Bundling version 2.45.4 into the repository removes that dependency (and the CSP can then drop jsDelivr).
-3. **Administrators can reset another administrator's password** (audited, but with no second approval). Consider allowing it only for non-administrators, or requiring the second administrator's confirmation.
-4. **Transparency alerts** (Settings) show every member the names and amounts of other members' contributions, repayments and loans. This is a deliberate opt-in; make sure members have been told.
-5. **Supabase dashboard settings to confirm:** rate limits on sign-in, minimum password length (the app asks for 10), leaked-password protection if your plan has it, and email sign-ups disabled so no one can register their own account.
-6. **Any member can write "password changed" / "two-step changed" lines to the audit log** about their own account (`rpc_log_*`). It cannot affect anyone else, but a limit per day would stop log spam.
-7. The 500-level errors from the Edge Functions echo the internal error text. Harmless today; trim before publishing the function URLs widely.
+3. **Transparency alerts** (Settings) show every member the names and amounts of other members' contributions, repayments and loans. This is a deliberate opt-in; make sure members have been told.
+4. **Supabase dashboard settings to confirm:** rate limits on sign-in, minimum password length (the app asks for 10). The sign-in rate limit of 30 requests per 5 minutes per IP is reasonable; note that a whole school behind one network shares one IP, so do not lower it much, leaked-password protection if your plan has it, and email sign-ups disabled so no one can register their own account.

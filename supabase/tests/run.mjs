@@ -426,7 +426,7 @@ await test('members see the emergency limit in the public policy; the policy rej
 });
 
 console.log('\nPush queue and device subscriptions');
-const PK = 'B' + 'A'.repeat(86), TD = (await su(`select (current_date)::text d`))[0].d;
+const PK = 'B' + 'A'.repeat(86), TD = (await su(`select public.manila_today()::text d`))[0].d;
 const outbox = () => su(`select * from push_outbox order by id`);
 await test('nothing is queued while transparency is off or no push key is saved', async () => {
   await rpc(T, 'rpc_record_contribution', M1, 20000, 'cash', null, null, TD, null, key());
@@ -450,7 +450,7 @@ await test('with both on, a posted contribution is queued with the name and amou
 await test('a loan release and a loan payment are queued too', async () => {
   const L = await rpc(MU2, 'rpc_request_loan', null, 50000, 3, 'Queue test', key());
   await rpc(T, 'rpc_decide_loan', L, true, null); await rpc(T, 'rpc_release_loan', L, 'cash');
-  const today = (await su(`select (current_date)::text d`))[0].d;
+  const today = (await su(`select public.manila_today()::text d`))[0].d;
   await rpc(T, 'rpc_record_repayment', L, 10000, 'cash', null, today, key());
   const o = await outbox(); const rel = o.find(r => r.ref === 'l:' + L), pay = o.find(r => r.ref.startsWith('r:'));
   if (!rel || rel.title !== 'Loan released' || !/received a loan of ₱500\.00 on [A-Z][a-z]{2} \d{1,2}, \d{4}\.$/.test(rel.body)) throw new Error('release row: ' + JSON.stringify(rel));
@@ -473,6 +473,10 @@ await test('devices: subscribe, see only your own, move on re-subscribe, unsubsc
   eq((await sel(MU2, `select * from push_subscriptions`)).length, 1, 'unsubscribe removed someone else\'s device:');
   await rpc(MU2, 'rpc_push_unsubscribe', 'https://fcm.googleapis.com/fcm/send/abc'); eq((await sel(MU2, `select * from push_subscriptions`)).length, 0);
   await rejects(as(NOBODY, `select public.rpc_push_subscribe('https://x.example/a','k','a')`), /signed in|denied/i);
+  // self-reported audit lines are capped at 5 an hour per person and kind
+  for (let i = 0; i < 8; i++) { await rpc(MU, 'rpc_log_password_change'); await rpc(MU, 'rpc_log_mfa_change', true); }
+  eq(Number((await su(`select count(*) n from audit_log where action='user.password_change' and actor_id='${MU}'`))[0].n), 5, 'password-change log lines are capped at 5 an hour:');
+  eq(Number((await su(`select count(*) n from audit_log where action='user.mfa_enabled' and actor_id='${MU}'`))[0].n), 5, 'two-step log lines are capped at 5 an hour:');
   await rejects(rpc(MU, 'rpc_push_subscribe', 'https://169.254.169.254/latest', 'k', 'a'), /not valid/);
   await rejects(rpc(MU, 'rpc_push_subscribe', 'https://evil.example/fcm.googleapis.com/x', 'k', 'a'), /not valid/);
   await rejects(rpc(MU, 'rpc_push_subscribe', 'https://fcm.googleapis.com.evil.example/x', 'k', 'a'), /not valid/);

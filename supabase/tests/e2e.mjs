@@ -844,7 +844,7 @@ console.log('\nAcknowledgement receipts');
   check('opening the receipt again shows the same number', (await p.textContent('.modal .loan-form.ar')).includes(no1));
   await p.click('.modal .btn:has-text("Close")'); await p.waitForTimeout(300);
   await p.click('#chkRcpt'); await p.waitForSelector('.modal [name=no]');
-  await p.fill('.modal [name=no]', no1); await p.fill('.modal [name=code]', code1); await p.click('.modal .btn.primary:has-text("Check")'); await p.waitForSelector('#chkOut .alert'); await p.waitForTimeout(300);
+  await p.fill('.modal [name=no]', no1); await p.fill('.modal [name=code]', code1); await p.click('.modal .btn.primary:has-text("Check")'); await p.waitForFunction(() => /Genuine receipt|does not match|No receipt/i.test(document.querySelector('#chkOut')?.textContent || ''), null, { timeout: 15000 }).catch(() => {});
   check('checking the number with its code says genuine', /Genuine receipt/.test(await p.textContent('#chkOut')));
   await p.fill('.modal [name=code]', 'ZZZZZZ'); await p.click('.modal .btn.primary:has-text("Check")'); await p.waitForTimeout(500);
   check('a wrong code says not genuine', /not genuine/i.test(await p.textContent('#chkOut')));
