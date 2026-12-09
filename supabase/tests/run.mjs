@@ -777,6 +777,43 @@ await test('removing the factor (admin reset) restores password sign-in', async 
 });
 await aal('');
 
+console.log('\nRequired two-step verification for administrators and treasurers');
+await test('off by default: staff without two-step work as before', async () => {
+  await aal('aal1'); eq(await rpc(T, 'app_role'), 'treasurer'); eq((await rpc(T, 'rpc_session_gate')).needs_enrollment, false);
+});
+await test('an administrator without two-step cannot switch the rule on', async () => {
+  await rejects(rpc(A1, 'rpc_set_require_staff_mfa', true), /your own account first/);
+  await rejects(rpc(T, 'rpc_set_require_staff_mfa', true), /Access denied/);
+});
+await test('with the rule on, staff without two-step are held at the gate; others are not', async () => {
+  await su(`insert into auth.mfa_factors (user_id, status) values ($1, 'verified')`, [A1]); await aal('aal2');
+  await rpc(A1, 'rpc_set_require_staff_mfa', true);
+  eq((await su(`select count(*)::int n from audit_log where action = 'settings.require_mfa'`))[0].n, 1);
+  await aal('aal1');
+  eq(await rpc(T, 'app_role'), null); eq((await rpc(T, 'rpc_session_gate')).needs_enrollment, true);
+  await rejects(rpc(T, 'rpc_verify_integrity'), /Set up two-step verification/);
+  eq((await as(T, `select count(*)::int n from public.profiles`)).rows[0].n, 0, 'profiles visible while held at the gate:');
+  eq(await rpc(MU, 'app_role'), 'member'); eq(await rpc(AU, 'app_role'), 'auditor');
+  eq((await rpc(MU, 'rpc_session_gate')).needs_enrollment, false);
+  eq(await rpc(A1, 'app_role'), null);                       // has a factor, password-only session: asked for the code instead
+  await rejects(rpc(A1, 'rpc_verify_integrity'), /Enter your two-step verification code/);
+});
+await test('after setting up and passing the code check, the treasurer is in', async () => {
+  await su(`insert into auth.mfa_factors (user_id, status) values ($1, 'verified')`, [T]); await aal('aal2');
+  eq(await rpc(T, 'app_role'), 'treasurer'); eq((await rpc(T, 'rpc_session_gate')).needs_enrollment, false);
+});
+await test('the administrator sees who has two-step verification', async () => {
+  const rows = (await as(A1, `select * from public.rpc_staff_mfa_list()`)).rows;
+  eq(rows.find(r => r.role === 'admin').enrolled, true); eq(rows.some(r => r.role === 'member'), false);
+  await rejects(rpc(T, 'rpc_staff_mfa_list'), /Access denied/);
+});
+await test('switching the rule off releases staff without two-step', async () => {
+  await rpc(A1, 'rpc_set_require_staff_mfa', false);
+  await su(`delete from auth.mfa_factors where user_id in ($1, $2)`, [A1, T]); await aal('aal1');
+  eq(await rpc(T, 'app_role'), 'treasurer'); eq(await rpc(A1, 'app_role'), 'admin');
+});
+await aal('');
+
 console.log('\nGroup-chat updates');
 await test('officers can log a shared update; others cannot; text is kept in the audit trail', async () => {
   await rpc(T, 'rpc_log_share', 'collections', 'Collection update: 3 of 4 members paid.', '{"names":false}');

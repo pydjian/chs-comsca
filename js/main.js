@@ -110,6 +110,7 @@ function paintConnectivity() {
   const on = navigator.onLine;
   el.className = 'pill' + (on ? '' : ' offline');
   el.title = on ? 'Connected. Records are saved to the secure online database.' : 'No internet connection. Changes cannot be saved until you reconnect.';
+  el.setAttribute('role', 'status'); el.setAttribute('aria-label', on ? 'Online: connected' : 'Offline');
   el.innerHTML = on ? `<span class="dot"></span>Online` : `${icon('wifioff', 14)}Offline · cannot save`;
 }
 window.addEventListener('online', () => { paintConnectivity(); toast('Back online.', 'success'); });
@@ -173,9 +174,9 @@ async function signOut() {
   await logout();
   boot();
 }
-window.addEventListener('comsca:session-expired', async () => {
+window.addEventListener('comsca:session-expired', async e => {
   if (!session()) return;
-  await endSession('Your session expired. Please sign in again.');
+  await endSession(e.detail?.message || 'Your session expired. Please sign in again.');
 });
 
 function buildShell() {
@@ -228,6 +229,7 @@ function buildShell() {
   document.getElementById('bioMenu')?.addEventListener('click', toggleBio);
   document.getElementById('twoStep').addEventListener('click', async () => { if (await openTwoStep()) refreshBell(); });
   paintConnectivity();
+  document.getElementById('conn')?.addEventListener('click', e => toast(e.currentTarget.title, navigator.onLine ? 'success' : 'error'));
   refreshShell();
 }
 

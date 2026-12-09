@@ -7,7 +7,7 @@ import { openShareUpdate } from '../shareupdate.js';
 import {
   esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, segmented, moneyField, parsePesos, centsToInput, toast, modal,
   confirmDialog, memberPicker, badgeForStatus, emptyState, paginate, pageSize, pagerHtml, bindPager, debounce, fmtDate, alertBox,
-  drawer, printPage, toCSV, download, pesosPlain,
+  drawer, actionMenu, printPage, toCSV, download, pesosPlain,
 } from '../ui.js';
 import { can } from '../auth.js';
 import { openLoanForm } from '../loanform.js';
@@ -296,20 +296,25 @@ export async function renderLoans(mount, ctx) {
             <td>${projected ? '—' : paid ? '<span class="badge ok">Paid</span>' : late ? '<span class="badge danger">Overdue</span>' : (r.paidPrincipal + r.paidInterest > 0 ? '<span class="badge warn">Partial</span>' : '<span class="badge neutral">Upcoming</span>')}</td></tr>`; }).join('')}</tbody></table></div></div>
         ${reps.length ? `<div class="card flush"><div class="card-head"><h3>Payments received</h3></div><div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Date</th><th class="num">Paid</th><th class="num">Principal</th><th class="num">Interest</th><th class="num">Penalty</th><th></th></tr></thead><tbody>
           ${reps.map(r => `<tr><td>${fmtDate(r.date)}</td><td class="num">${money(r.amount)}</td><td class="num">${money(r.principalPaid)}</td><td class="num">${money(r.interestPaid)}</td><td class="num">${r.penaltyPaid ? money(r.penaltyPaid) : '—'}</td><td class="nowrap">${receiptBtn('repayment', r.id)}${canRelease && r.id === latestRep?.id ? ` <button class="btn sm" data-revpay="${r.id}">Reverse</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`,
-      footer: `
-        ${['pending', 'approved'].includes(loan.status) ? `<button class="btn" data-lform>${icon('file', 16)}Application form</button>` : ''}
+      footer: `<div class="foot-stack">
+        ${(loan.status === 'pending' && canApprove) || (loan.status === 'approved' && canRelease) || (loan.status === 'active' && canRelease) ? `<div class="foot-main">
         ${loan.status === 'pending' && canApprove ? `<button class="btn danger" data-reject>Reject</button><button class="btn primary" data-approve ${dual ? 'disabled title="A different officer must approve this loan"' : need2 && (!myOffice || mySigned) ? `disabled title="${mySigned ? 'You have already signed. Another officer must sign.' : 'You need an assigned office to sign.'}"` : ''}>${need2 ? (mySigned ? 'Signed' : `Sign as ${OFFICES[myOffice] || 'officer'}`) : 'Approve loan'}</button>` : ''}
         ${loan.status === 'approved' && canRelease ? `<button class="btn gold" data-release>${icon('banknote', 16)}Release funds</button>` : ''}
-        ${loan.status === 'active' && canRelease && !chg ? `<button class="btn" data-extend>Extend loan</button>` : ''}
-        ${loan.status === 'active' && canRelease ? `<button class="btn primary" data-repay>${icon('plus', 16)}Record payment</button>` : ''}
-        <button class="btn" data-print>${icon('printer', 16)}Print</button>`,
+        ${loan.status === 'active' && canRelease ? `<button class="btn primary" data-repay>${icon('plus', 16)}Record payment</button>` : ''}</div>` : ''}
+        <div class="foot-sub">
+          <button class="btn" data-docs>${icon('file', 16)}Documents${icon('chevup', 14)}</button>
+          ${loan.status === 'active' && canRelease && !chg ? `<button class="btn" data-more aria-label="More actions">${icon('more', 16)}More</button>` : ''}
+        </div></div>`,
     });
-    d.foot.querySelector('[data-lform]')?.addEventListener('click', () => { d.close(); openLoanForm({ memberId: loan.memberId, loan }); });
-    d.foot.querySelector('[data-extend]')?.addEventListener('click', async () => { if (await openExtendRequest(loan)) { d.close(); openLoan(id); } });
+    actionMenu(d.foot.querySelector('[data-docs]'), [
+      ...(['pending', 'approved'].includes(loan.status) ? [{ label: 'Loan application form', icon: 'file', onClick: () => { d.close(); openLoanForm({ memberId: loan.memberId, loan }); } }] : []),
+      { label: 'Print this loan', icon: 'printer', onClick: () => printPage() },
+    ]);
+    const moreBtn = d.foot.querySelector('[data-more]');
+    if (moreBtn) actionMenu(moreBtn, [{ label: 'Extend loan', icon: 'calendar', onClick: async () => { if (await openExtendRequest(loan)) { d.close(); openLoan(id); } } }]);
     d.body.querySelector('[data-review]')?.addEventListener('click', async () => {
       if (await openChangeReview(chg, loan, { dualBlocked: loan.principal >= policy.dualControlThreshold && chg.requestedBy === user.id })) { d.close(); reload(); }
     });
-    d.foot.querySelector('[data-print]').addEventListener('click', () => printPage());
     d.body.querySelector('[data-revpay]')?.addEventListener('click', async e => {
       const rp = reps.find(x => x.id === e.currentTarget.dataset.revpay); let done = false;
       await modal({ title: 'Reverse this payment?', size: 'sm', subtitle: `${money(rp.amount)} received ${fmtDate(rp.date)}`,

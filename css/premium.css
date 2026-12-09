@@ -653,6 +653,18 @@ table.yr tr.yr-total td{font-weight:700;border-top:1.5px solid #111;border-botto
   .rtable.compact td[data-label=By]{grid-area:2/1/auto/3;font-size:.8rem;color:var(--muted)}
   .rtable.compact td[data-label=By]::before{display:inline;content:"By ";margin:0;font-size:inherit;letter-spacing:0;text-transform:none;font-weight:500}
   .rtable.compact td.full{grid-area:3/1/auto/3}
+  /* My Account lists: type and amount on top, date (and running balance) underneath */
+  .rtable.compact-act tr{grid-template-columns:minmax(0,1fr) auto;gap:.2rem .8rem;padding:.7rem 1rem}
+  .rtable.compact-act td::before{display:none}
+  .rtable.compact-act td{padding:0}
+  .rtable.compact-act td[data-label=Type]{grid-area:1/1}
+  .rtable.compact-act td[data-label=Amount]{grid-area:1/2;text-align:right}
+  .rtable.compact-act td[data-label=Date]{grid-area:2/1;font-size:.8rem;color:var(--muted)}
+  .rtable.compact-act td[data-label=Balance]{grid-area:2/2;text-align:right;font-size:.8rem;color:var(--muted)}
+  .rtable.compact-act td[data-label=Balance]::before{display:inline;content:"Bal. ";font-size:inherit;letter-spacing:0;text-transform:none;font-weight:500}
+  .rtable.compact-act td[data-label=Method]{grid-area:3/1;font-size:.8rem;color:var(--muted)}
+  .rtable.compact-act td.nolabel{grid-area:3/2;text-align:right}
+  .rtable.compact-act td:empty{display:none}
   /* buttons in a card's action row fill the width */
   .row.full-m>.btn{flex:1 1 100%}
 }
@@ -670,3 +682,7 @@ table.yr tr.yr-total td{font-weight:700;border-top:1.5px solid #111;border-botto
 .amenu button:hover,.amenu button:focus-visible{background:var(--surface-2,rgba(128,128,128,.12));outline:none}
 .amenu button.danger{color:var(--danger)}
 .amenu hr{border:0;border-top:1px solid var(--line);margin:.3rem .2rem}
+
+/* ---- Settings: the save bar stays in view while a long form scrolls ---- */
+.savebar{justify-content:flex-end;position:sticky;bottom:0;z-index:5;padding:.7rem 0;background:linear-gradient(to top,var(--bg,#f6f7f9) 70%,transparent)}
+@media (max-width:980px){.savebar{bottom:calc(var(--bottom-h) + env(safe-area-inset-bottom));padding:.6rem 0}.savebar .btn{flex:1}}

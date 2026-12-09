@@ -18,6 +18,10 @@ Scope: the Postgres schema and `rpc_*` functions (migrations 0001–0028), the t
 | 6. Self-reported audit lines had no limit | Migration `0030_audit_log_limits.sql`: at most 5 "password changed" and 5 "two-step changed" lines per person per hour; extra calls are ignored quietly. |
 | 7. Edge Functions echoed internal error text | `admin-users` and `push-notify` now return plain sentences for anything unexpected and log the detail on the server (Supabase → Edge Functions → Logs). Messages written for people (password too short, username taken, and so on) still come through. |
 
+## Recommendation 1 implemented (9 December 2026, optional switch)
+
+Migration `0031_require_staff_mfa.sql` adds **Settings → Users & access → Required two-step verification**. It is **off by default**, so deploying it locks nobody out. An administrator who has turned on two-step verification for their own account can switch it on. From then on an administrator or treasurer without it is walked through setting it up at sign-in, and the database refuses them any data until they have. An existing session is held at the same gate. If everyone is somehow locked out, run in the Supabase SQL editor: `update org_settings set value = 'false' where key = 'require_staff_mfa';`
+
 ## Checked and found sound
 
 - Every table has row-level security on. Browsers can read only what their role allows and cannot write to any table directly; every change goes through an `rpc_*` function.

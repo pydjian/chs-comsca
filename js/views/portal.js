@@ -54,7 +54,7 @@ export async function renderPortal(mount, ctx) {
 
   const ledgerRows = [...stmt.ledger].reverse();
   const savingsTable = ledgerRows.length ? `
-    <div class="tbl-wrap"><table class="rtable">
+    <div class="tbl-wrap"><table class="rtable compact-act">
       <thead><tr><th>Date</th><th>Type</th><th>Method</th><th class="num">Amount</th><th class="num">Balance</th><th></th></tr></thead>
       <tbody>${ledgerRows.map(t => `<tr>
         <td data-label="Date" class="lead">${fmtDate(t.date)}</td>
@@ -100,7 +100,7 @@ export async function renderPortal(mount, ctx) {
       ${overdue ? alertBox('danger', '<b>You have an overdue payment.</b> Please see the treasurer to avoid additional penalties.') : ''}
       <div class="split">
         <div class="card"><div class="card-head"><h3>Recent activity</h3><div class="spacer"></div><button class="btn sm ghost" data-goto="savings">See all ${icon('right', 14)}</button></div>
-          ${stmt.ledger.length ? `<div class="tbl-wrap"><table class="rtable"><tbody>${[...stmt.ledger].reverse().slice(0, 5).map(t => `<tr>
+          ${stmt.ledger.length ? `<div class="tbl-wrap"><table class="rtable compact-act"><tbody>${[...stmt.ledger].reverse().slice(0, 5).map(t => `<tr>
             <td data-label="Date" class="lead">${fmtDate(t.date)}</td><td data-label="Type">${badgeForStatus(t.type)}</td>
             <td data-label="Amount" class="num ${t.type === 'withdrawal' ? 'neg' : ''}">${t.type === 'withdrawal' ? '−' : ''}${money(t.amount)}</td></tr>`).join('')}</tbody></table></div>`
           : emptyState('Nothing recorded yet.', { ic: 'inbox' })}

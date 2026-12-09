@@ -86,7 +86,7 @@ async function policyTab({ pane, user, ctx }) {
         ${moneyField({ name: 'socialFundAmount', label: 'Social Fund per meeting', value: p.socialFundAmount, hint: 'Asked of every member at each meeting. Kept apart from savings and never lent out. Enter 0 to switch it off.' })}
         <label>Digital channels<input name="digitalMethods" value="${esc(p.digitalMethods.join(', '))}"><span class="hint">Comma-separated, e.g. GCash, Maya, Bank Transfer</span></label>
         <label class="check full"><input type="checkbox" name="requireDigitalReference" ${p.requireDigitalReference ? 'checked' : ''}> Require a reference number for digital payments</label></div></div>
-      <div class="row" style="justify-content:flex-end"><button class="btn" type="reset">Discard changes</button><button class="btn primary lg" type="submit">Review &amp; propose</button></div>
+      <div class="row savebar"><button class="btn" type="reset">Discard changes</button><button class="btn primary lg" type="submit">Review &amp; propose</button></div>
       <p class="err" id="pe" role="alert"></p>
     </form>`;
 
@@ -370,6 +370,30 @@ async function loadPushStatus(pane) {
   } catch (err) { el.textContent = err.message; }
 }
 
+async function loadMfaCard(pane, user) {
+  const box = pane.querySelector('#mfaCard'); if (!box) return;
+  try {
+    const [rows, org] = await Promise.all([rpc('rpc_staff_mfa_list'), selectAll('org_settings').catch(() => [])]);
+    const required = org.find(r => r.key === 'require_staff_mfa')?.value === true;
+    const me = rows.find(r => r.user_id === user.id), without = rows.filter(r => !r.enrolled && r.role !== 'auditor');
+    box.innerHTML = `<div style="display:flex;justify-content:space-between;gap:1rem;align-items:flex-start">
+        <div><h3 style="margin:0">Two-step verification</h3>
+        <p class="hint" style="margin:.3rem 0 0">Require administrators and treasurers to use an authenticator app. They can post money and approve loans, so a password alone is not enough protection.</p></div>
+        <label class="switch" title="Require two-step verification for administrators and treasurers"><input type="checkbox" id="reqMfa" ${required ? 'checked' : ''}><span></span></label></div>
+      ${required ? '' : !me?.enrolled ? alertBox('warn', 'Turn on two-step verification for your own account first (Account menu → Two-step verification), then switch this on.') : without.length ? alertBox('info', `${without.length} administrator${without.length === 1 ? '' : 's'}/treasurer${without.length === 1 ? '' : 's'} still ${without.length === 1 ? 'has' : 'have'} no two-step verification. When you switch this on, ${without.length === 1 ? 'they are' : 'they are each'} asked to set it up the next time they sign in, and cannot use the app until they do.`) : ''}
+      <div class="tbl-wrap" style="max-height:none"><table class="rtable"><thead><tr><th>Name</th><th>Role</th><th>Two-step</th></tr></thead><tbody>
+        ${rows.map(r => `<tr><td class="lead" data-label="Name"><span class="cell-main">${esc(r.full_name)}</span>${r.user_id === user.id ? ' <span class="badge neutral">You</span>' : ''}</td>
+          <td data-label="Role"><span class="badge info">${esc(ROLES[r.role] || r.role)}</span></td>
+          <td data-label="Two-step">${r.enrolled ? '<span class="badge ok">On</span>' : r.role === 'auditor' ? '<span class="badge neutral">Not required</span>' : '<span class="badge warn">Not set up</span>'}</td></tr>`).join('')}</tbody></table></div>
+      <p class="hint" style="margin:0">Locked out (phone lost)? Another administrator can use “Reset 2-step” in the table above, and the person sets it up again at their next sign-in. If every administrator is locked out, the project owner can switch this rule off in the Supabase SQL editor: <code>update org_settings set value = 'false' where key = 'require_staff_mfa';</code></p>`;
+    box.querySelector('#reqMfa')?.addEventListener('change', async e => {
+      const sw = e.target, want = sw.checked; sw.disabled = true;
+      try { await rpc('rpc_set_require_staff_mfa', { p_on: want }); invalidate(); toast(want ? 'Two-step verification is now required for administrators and treasurers.' : 'Two-step verification is optional again.', 'success'); await loadMfaCard(pane, user); }
+      catch (err) { sw.checked = !want; sw.disabled = false; toast(err.message, 'error'); }
+    });
+  } catch (e) { box.innerHTML = `<h3 style="margin:0">Two-step verification</h3>${/function|schema|0031/i.test(e.message) ? alertBox('warn', 'Run migration <b>0031_require_staff_mfa.sql</b> to use this.') : `<p class="hint">${esc(e.message)}</p>`}`; }
+}
+
 async function usersTab({ pane, user, ctx }) {
   const [users, members, pol] = await Promise.all([listUsers(), listMembers({ status: 'active' }), getPolicy()]); const policyThreshold = pol.dualControlThreshold;
   const memberName = new Map((await listMembers()).map(m => [m.id, m.name]));
@@ -390,6 +414,7 @@ async function usersTab({ pane, user, ctx }) {
         ${u.id !== user.id && u.role !== 'admin' ? `<button class="btn sm" data-mfa="${u.id}" title="Remove their authenticator so they can set it up again">Reset 2-step</button>` : ''}
         ${u.id !== user.id ? `<button class="btn sm ${u.status === 'active' ? 'outline-danger' : ''}" data-st="${u.id}">${u.status === 'active' ? 'Deactivate' : 'Activate'}</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div></div>
     <div class="card"><div class="card-head"><h3>Council offices</h3></div><p class="hint">Assign the Chairman, Record-keeper and Treasurer to their accounts. A loan of ${money(policyThreshold)} or more then needs the signatures of two different officers. One person holds each office. Until at least two offices are filled, the usual rule applies: someone other than the preparer approves.</p></div>
+    <div class="card stack" id="mfaCard"><h3 style="margin:0">Two-step verification</h3><div class="hint">Checking…</div></div>
     <div class="card"><div class="card-head"><h3>Remembered devices</h3></div>
       <p class="hint" style="margin-bottom:.7rem">Devices set to “Keep me signed in” stay signed in. Choose how long, counted from the last password sign-in, before they must sign in again. This protects accounts on lost or shared phones.</p>
       <label style="max-width:20rem">Sign out remembered devices after<select id="remDays" ${user.role === 'admin' ? '' : 'disabled'}>${[[0, 'Never (no limit)'], [7, '7 days'], [14, '14 days'], [30, '30 days'], [60, '60 days'], [90, '90 days'], [180, '180 days']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
@@ -427,6 +452,7 @@ async function usersTab({ pane, user, ctx }) {
       actions: [{ label: 'Cancel', value: false }, { label: 'Reset', kind: 'primary', onClick: async api => { await resetPassword(u.id, api.form.elements.pin.value); } }] });
     if (ok) toast('Password reset. Share it privately.', 'success');
   }));
+  loadMfaCard(pane, user);
   pane.querySelectorAll('[data-mfa]').forEach(b => b.addEventListener('click', async () => {
     const u = users.find(x => x.id === b.dataset.mfa);
     if (!await confirmDialog(`${u.name} will be able to sign in with just their password until they set up two-step verification again.`, { title: `Reset two-step verification for ${u.name}?`, confirmLabel: 'Reset', danger: true })) return;

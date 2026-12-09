@@ -17,7 +17,7 @@ const LABELS = {
   'loan.repayment_reverse': 'Loan payment reversed', 'loan.payoff': 'Loan paid off early',
   'loan.request': 'Loan requested', 'loan.approve': 'Loan approved', 'loan.reject': 'Loan rejected',
   'loan.release': 'Loan released', 'loan.repayment': 'Loan payment',
-  'settings.remember_days': 'Remembered-device limit changed', 'backup.download': 'Backup downloaded', 'receipt.issue': 'Receipt issued', 'cycle.start': 'Cycle opened', 'cycle.update': 'Cycle edited', 'social.contribution': 'Social Fund contribution', 'social.reverse': 'Social Fund entry reversed', 'social.request': 'Social Fund request', 'social.vote': 'Social Fund vote recorded', 'social.pay': 'Social Fund paid out', 'social.shareout': 'Social Fund shared out', 'cycle.close': 'Cycle closed', 'dividend.pay': 'Dividend paid', 'share.update': 'Update shared to group chat',
+  'settings.remember_days': 'Remembered-device limit changed', 'settings.require_mfa': 'Required two-step verification for officers changed', 'backup.download': 'Backup downloaded', 'receipt.issue': 'Receipt issued', 'cycle.start': 'Cycle opened', 'cycle.update': 'Cycle edited', 'social.contribution': 'Social Fund contribution', 'social.reverse': 'Social Fund entry reversed', 'social.request': 'Social Fund request', 'social.vote': 'Social Fund vote recorded', 'social.pay': 'Social Fund paid out', 'social.shareout': 'Social Fund shared out', 'cycle.close': 'Cycle closed', 'dividend.pay': 'Dividend paid', 'share.update': 'Update shared to group chat',
   'policy.propose': 'Policy change proposed', 'policy.approve': 'Policy change approved', 'policy.reject': 'Policy change rejected',
 };
 const tone = t => /reject|reverse/.test(t) ? 'danger' : /close|policy|release|approve|status|password/.test(t) ? 'warn' : 'neutral';
@@ -33,6 +33,7 @@ export async function renderAudit(mount, ctx) {
     const parts = [];
     const mid = d.member_id || d.memberId; if (mid && nameOf.get(mid)) parts.push(nameOf.get(mid));
     for (const k of ['amount', 'principal', 'pool', 'net_income']) if (typeof d[k] === 'number') parts.push(`${k === 'principal' ? 'principal' : k === 'pool' ? 'pool' : k === 'net_income' ? 'net income' : ''} ${money(d[k])}`.trim());
+    if (r.type === 'settings.require_mfa' && d.on != null) parts.push(d.on ? 'now required' : 'optional again');
     if (r.type === 'settings.remember_days' && d.days != null) parts.push(Number(d.days) ? `${d.days} days` : 'no limit');
     if (r.type === 'backup.download' && d.kind) parts.push(d.kind === 'excel' ? 'Excel workbook' : 'JSON backup');
     if (r.type === 'receipt.issue' && d.no) parts.push(d.no);

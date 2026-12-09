@@ -1,7 +1,7 @@
 /* First-run setup wizard and sign-in screen. */
 
 import { esc, toast, icon, moneyField, parsePesos, centsToInput, alertBox, codeField, wireCodeField } from '../ui.js';
-import { completeMfaLogin, login, bootstrapAdmin } from '../auth.js';
+import { completeMfaLogin, completeEnrollLogin, mfaEnroll, mfaCancelEnroll, login, logout, bootstrapAdmin } from '../auth.js';
 import { toStoredPolicy, DEFAULT_POLICY } from '../domain.js';
 import { today } from '../ledger.js';
 import { isConfigured, rememberDevice, setRememberDevice } from '../supa.js';
@@ -199,6 +199,7 @@ export function renderLogin(root, onSuccess) {
       setRememberDevice(!!data.get('remember'));
       let user = await login(data.get('username'), data.get('pin'));
       if (user.mfaRequired) user = await askCode(form, user.factorId);
+      else if (user.enrollRequired) user = await askEnroll(form);
       toast(`Welcome, ${user.name}.`, 'success');
       location.hash = user.role === 'member' ? '#/me' : '#/dashboard';
       onSuccess();
@@ -229,6 +230,32 @@ function askCode(form, factorId) {
       const btn = form.querySelector('button[type=submit]'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Checking…';
       try { resolve(await completeMfaLogin(factorId, input.value)); }
       catch (ex) { err.textContent = ex.message; input.value = ''; btn.textContent = 'Verify'; sync(); input.focus(); }
+    };
+  });
+}
+
+
+/** Sign-in step for an administrator or treasurer who must set up two-step verification before going further. */
+async function askEnroll(form) {
+  const e = await mfaEnroll();
+  return new Promise(resolve => {
+    form.dataset.step = 'code';
+    form.innerHTML = `
+      <div class="auth-brand"><img class="seal" src="icons/logo-128.png" alt="" width="72" height="72"><h1>Set up two-step verification</h1><small>Required for administrators and treasurers, to protect the association's money</small></div>
+      <ol class="steps"><li>Install an authenticator app (Google Authenticator, Microsoft Authenticator, Authy) on your phone.</li><li>In the app, add an account by scanning this code.</li></ol>
+      <div class="qr"><img src="${esc(e.qr)}" alt="QR code for the authenticator app" width="176" height="176"></div>
+      <details><summary>Can’t scan? Enter the key by hand</summary><p><code class="secret">${esc(e.secret)}</code></p></details>
+      ${codeField('Then enter the 6-digit code it shows')}
+      <p class="err" id="codeErr" role="alert"></p>
+      <button class="btn primary lg block" type="submit">Turn on and sign in</button>
+      <button class="btn block" type="button" id="codeBack">Not now — sign out</button>`;
+    const err = form.querySelector('#codeErr'), input = form.elements.code, sync = wireCodeField(form, () => form.querySelector('button[type=submit]')); input.focus();
+    form.querySelector('#codeBack').addEventListener('click', async () => { await mfaCancelEnroll(e.factorId); await logout().catch(() => {}); location.reload(); });
+    form.onsubmit = async ev => {
+      ev.preventDefault(); err.textContent = '';
+      const btn = form.querySelector('button[type=submit]'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Checking…';
+      try { resolve(await completeEnrollLogin(e.factorId, input.value)); }
+      catch (ex) { err.textContent = ex.message; input.value = ''; btn.textContent = 'Turn on and sign in'; sync(); input.focus(); }
     };
   });
 }
