@@ -1,0 +1,32 @@
+# Calls the database once a day so the free Supabase project is never paused for inactivity.
+# It uses the same public URL and key the app already publishes in js/config.js, so no secrets are needed.
+name: Keep Supabase awake
+
+on:
+  schedule:
+    - cron: '17 3 * * *'      # every day, 03:17 UTC (11:17 in the Philippines)
+  workflow_dispatch: {}        # lets you run it by hand from the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ask the database a harmless question
+        run: |
+          URL=$(grep -oE "SUPABASE_URL = '[^']+'" js/config.js | cut -d"'" -f2)
+          KEY=$(grep -oE "SUPABASE_ANON_KEY = '[^']+'" js/config.js | cut -d"'" -f2)
+          test -n "$URL" && test -n "$KEY" || { echo "Could not read js/config.js"; exit 1; }
+          for i in 1 2 3; do
+            code=$(curl -s -o /tmp/out.txt -w '%{http_code}' -X POST "$URL/rest/v1/rpc/rpc_is_setup" \
+              -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{}')
+            echo "Attempt $i: HTTP $code"; cat /tmp/out.txt; echo
+            [ "$code" = "200" ] && exit 0
+            sleep 20
+          done
+          echo "The database did not answer. If the project is paused, open the Supabase dashboard and click Resume project."
+          exit 1
