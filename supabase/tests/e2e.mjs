@@ -682,7 +682,7 @@ console.log('\nTwo-step verification & idle sign-out');
 
   // admin resets it (lost phone)
   await login('admin', PW); await go('settings?tab=users');
-  await p.click('tr:has-text("aldo") [data-mfa]'); await p.waitForSelector('.modal'); await p.click('.modal .btn.danger'); await p.waitForTimeout(700);
+  await p.click('tr:has-text("aldo") [data-umenu]'); await p.click('.amenu button:has-text("Reset two-step")'); await p.waitForSelector('.modal'); await p.click('.modal .btn.danger'); await p.waitForTimeout(700);
   check('administrator can reset a user’s two-step verification', (await q1(`select count(*)::int n from auth.mfa_factors where user_id=$1`, [aldo])).n === 0);
   check('the reset is audited', (await until(`select count(*)::int n from audit_log where action='user.mfa_reset'`, r => r.n >= 1)).n >= 1);
   await login('aldo', 'aldo auditor pw1');
