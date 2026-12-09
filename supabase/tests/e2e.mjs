@@ -870,6 +870,35 @@ console.log('\nAcknowledgement receipts');
   check('issued receipts are in the audit trail', au2.n >= 2, JSON.stringify(au2));
 }
 
+console.log('\nRequired two-step verification for officers');
+{
+  const adminId = (await q1(`select u.id from auth.users u join public.profiles p on p.id=u.id where p.username='admin'`)).id;
+  await p.setViewportSize({ width: 1360, height: 860 });
+  await login('admin', PW); await go('settings?tab=users'); await p.waitForSelector('#reqMfa'); await p.waitForTimeout(400);
+  check('Users tab explains who has two-step verification', /Two-step verification/.test(await p.textContent('#mfaCard')) && /Not set up/.test(await p.textContent('#mfaCard')));
+  await p.evaluate(() => document.getElementById('reqMfa').click()); await p.waitForTimeout(700);
+  check('an administrator without two-step cannot switch the rule on', /your own account first/i.test(await p.textContent('body')) && !(await p.isChecked('#reqMfa')));
+  await p.screenshot({ path: OUT + '60-require-mfa-card.png' });
+  await q1(`update org_settings set value='true'::jsonb where key='require_staff_mfa' returning 1`);
+  await p.evaluate(() => { sessionStorage.clear(); localStorage.removeItem('comsca.auth'); }); await p.goto(BASE + 'index.html'); await p.waitForSelector('#loginForm');
+  await p.fill('[name=username]', 'admin'); await p.fill('[name=pin]', PW); await p.click('button[type=submit]');
+  await p.waitForSelector('#loginForm .qr img');
+  check('with the rule on, an officer without two-step is walked through setting it up', /Set up two-step verification/.test(await p.textContent('#loginForm')) && (await p.$$('.shell')).length === 0);
+  await p.screenshot({ path: OUT + '61-forced-enroll.png' });
+  await p.fill('[name=code]', '000000'); await p.click('button[type=submit]'); await p.waitForTimeout(600);
+  check('a wrong first code is refused', /not right/.test(await p.textContent('#codeErr')) && (await p.$$('.shell')).length === 0);
+  const held = await p.evaluate(async () => { const S = await import('/js/supa.js'); return S.rpc('rpc_verify_integrity').then(() => 'ALLOWED', e => e.message); });
+  check('until then the server gives them no data', /set up two-step|not signed in/i.test(held) || held === 'Your session has expired. Please sign in again.', held);
+  await p.fill('[name=code]', '123456'); await p.click('button[type=submit]'); await p.waitForSelector('.shell'); await quiet();
+  check('the right code turns two-step on and signs in', (await q1(`select count(*)::int n from auth.mfa_factors where user_id=$1 and status='verified'`, [adminId])).n === 1 && /Juana|Dela Cruz|Administrator/.test(await p.textContent('body')));
+  await go('settings?tab=users'); await p.waitForSelector('#reqMfa'); await p.waitForTimeout(400);
+  check('the switch shows as on', await p.isChecked('#reqMfa'));
+  await p.evaluate(() => document.getElementById('reqMfa').click()); await p.waitForTimeout(800);
+  check('an administrator can switch it off again', !(await p.isChecked('#reqMfa')) && (await until(`select count(*)::int n from audit_log where action='settings.require_mfa'`, r => r.n >= 1)).n >= 1);
+  await q1(`delete from auth.mfa_factors where user_id=$1 returning 1`, [adminId]);   // leave the shared admin account as the other tests expect it
+  await p.evaluate(() => { sessionStorage.clear(); localStorage.removeItem('comsca.auth'); });
+}
+
 console.log('\nSigned out while the app is open');
 {
   // 1) the server-side session disappears under an open page (expired refresh token, signed out on another tab, phone asleep)

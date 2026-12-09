@@ -58,6 +58,7 @@ export async function restoreSession() {
     if (rememberExpired(rememberDevice())) { await c.auth.signOut().catch(() => {}); try { sessionStorage.setItem('comsca.notice', `This device was remembered for ${rememberLimitDays()} days. Please sign in again.`); } catch { /* ignore */ } return null; } }
   if ((await assurance(c)).pending) { await c.auth.signOut().catch(() => {}); return null; }   // password-only session of a two-step account
   const p = await loadProfile(data.session.user.id).catch(() => null);
+  if (!p && await needsEnrollment()) { try { sessionStorage.setItem('comsca.notice', 'Two-step verification is now required for your role. Sign in to set it up.'); } catch { /* ignore */ } }
   if (!p || p.status !== 'active') { await c.auth.signOut().catch(() => {}); return null; }
   current = p; setSignedIn(true); return current;
 }
@@ -72,6 +73,12 @@ async function assurance(c) {
     if (pending) { const f = await c.auth.mfa.listFactors(); factorId = (f.data?.totp || []).find(x => x.status === 'verified')?.id || null; }
     return { pending, factorId };
   } catch { return { pending: false, factorId: null }; }   // MFA not available on this project: behave exactly as before
+}
+
+/** True when the rule "administrators and treasurers must use two-step verification" is on and this account has none yet. */
+async function needsEnrollment() {
+  try { const g = await rpc('rpc_session_gate'); return g?.needs_enrollment === true; }
+  catch { return false; }   // migration 0031 not installed yet: no such rule
 }
 
 async function finishLogin(c, userId) {
@@ -91,6 +98,7 @@ export async function login(username, password) {
     if (!a.factorId) { await c.auth.signOut(); throw new Error('Two-step verification is set up but could not be loaded. Try again, or ask the administrator to reset it.'); }
     return { mfaRequired: true, factorId: a.factorId };
   }
+  if (await needsEnrollment()) return { enrollRequired: true };
   return finishLogin(c, data.user.id);
 }
 
@@ -100,6 +108,13 @@ export async function completeMfaLogin(factorId, code) {
   const { error } = await c.auth.mfa.challengeAndVerify({ factorId, code: String(code).replace(/\s/g, '') });
   if (error) { if (/invalid|expired|code/i.test(error.message)) throw new Error('That code is not right or has expired. Enter the current code from your authenticator app.'); throw friendly(error); }
   const { data } = await c.auth.getUser();
+  return finishLogin(c, data.user.id);
+}
+
+/** Forced set-up during sign-in: check the first code, which also makes this session code-checked, then finish signing in. */
+export async function completeEnrollLogin(factorId, code) {
+  await mfaConfirmEnroll(factorId, code);
+  const c = await sb(); const { data } = await c.auth.getUser();
   return finishLogin(c, data.user.id);
 }
 

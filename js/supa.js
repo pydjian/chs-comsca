@@ -43,6 +43,7 @@ const expiredError = () => Object.assign(new Error('Your session has expired. Pl
 export function friendly(err) {
   const msg = String(err?.message || err || 'Something went wrong.');
   if (/failed to fetch|networkerror|load failed/i.test(msg)) return new Error('Cannot reach the server. Check your internet connection and try again.');
+  if (/set up two-step verification to continue/i.test(msg)) { window.dispatchEvent(new CustomEvent('comsca:session-expired', { detail: { message: 'Two-step verification is now required for your role. Sign in to set it up.' } })); return expiredError(); }
   if (/jwt|not signed in|refresh token/i.test(msg)) { window.dispatchEvent(new CustomEvent('comsca:session-expired')); return expiredError(); }
   if (/permission denied|row-level security/i.test(msg)) return new Error('You do not have permission to do that.');
   if (/violates check constraint|violates foreign key|violates unique/i.test(msg)) return new Error('That change was rejected by the database rules. Please review the entries.');
