@@ -5,7 +5,7 @@ import { buildXlsx } from '../xlsx.js';
 import { workbookSheets, WORKBOOK_STORES } from '../workbook.js';
 import { buildBackup, verifyBackup, recordBackup, lastBackup, backupAgeDays, STALE_DAYS } from '../backup.js';
 import {
-  esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, moneyField, parsePesos, toast, modal, confirmDialog,
+  esc, money, icon, kpi, pageHeader, tabsHtml, bindTabs, moneyField, parsePesos, toast, modal, confirmDialog, actionMenu,
   badgeForStatus, emptyState, alertBox, fmtDate, fmtDateTime, daysBetween, download, toCSV, pesosPlain,
 } from '../ui.js';
 import { setRememberLimitDays, session, can, createUser, listUsers, resetPassword, resetUserMfa, setUserStatus, ROLES, CAPS } from '../auth.js';
@@ -410,9 +410,7 @@ async function usersTab({ pane, user, ctx }) {
         <td data-label="Username"><code>${esc(u.username)}</code></td><td data-label="Role"><span class="badge info">${esc(ROLES[u.role])}</span></td>
         <td data-label="Council office">${['admin', 'treasurer'].includes(u.role) && u.status === 'active' ? `<select class="office-sel" data-office="${u.id}" aria-label="Council office for ${esc(u.name)}"><option value="">None</option>${Object.entries(OFFICES).map(([k, v]) => `<option value="${k}" ${u.office === k ? 'selected' : ''}>${v}</option>`).join('')}</select>` : '<span class="hint">—</span>'}</td>
         <td data-label="Status">${badgeForStatus(u.status)}</td>
-        <td class="acts nolabel"><div class="row user-acts">${u.role === 'admin' && u.id !== user.id ? '<span class="hint" title="Administrators cannot reset each other. They can use Account → Change password.">Own password only</span>' : `<button class="btn sm" data-pin="${u.id}">Reset password</button>`}
-        ${u.id !== user.id && u.role !== 'admin' ? `<button class="btn sm" data-mfa="${u.id}" title="Remove their authenticator so they can set it up again">Reset 2-step</button>` : ''}
-        ${u.id !== user.id ? `<button class="btn sm ${u.status === 'active' ? 'outline-danger' : ''}" data-st="${u.id}">${u.status === 'active' ? 'Deactivate' : 'Activate'}</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div></div>
+        <td class="acts nolabel"><div class="row user-acts">${u.role === 'admin' && u.id !== user.id ? '<span class="hint" title="Administrators cannot reset each other. They can use Account → Change password.">Own password only</span>' : ''}<button class="btn sm icon-only" data-umenu="${u.id}" aria-label="Actions for ${esc(u.name)}">${icon('more', 18)}</button></div></td></tr>`).join('')}</tbody></table></div></div>
     <div class="card"><div class="card-head"><h3>Council offices</h3></div><p class="hint">Assign the Chairman, Record-keeper and Treasurer to their accounts. A loan of ${money(policyThreshold)} or more then needs the signatures of two different officers. One person holds each office. Until at least two offices are filled, the usual rule applies: someone other than the preparer approves.</p></div>
     <div class="card stack" id="mfaCard"><h3 style="margin:0">Two-step verification</h3><div class="hint">Checking…</div></div>
     <div class="card"><div class="card-head"><h3>Remembered devices</h3></div>
@@ -446,24 +444,29 @@ async function usersTab({ pane, user, ctx }) {
   pane.querySelectorAll('[data-office]').forEach(sel => sel.addEventListener('change', async () => {
     try { await setOffice(sel.dataset.office, sel.value || null); toast('Council office saved.', 'success'); ctx.reload(); } catch (e) { toast(e.message, 'error'); ctx.reload(); }
   }));
-  pane.querySelectorAll('[data-pin]').forEach(b => b.addEventListener('click', async () => {
-    const u = users.find(x => x.id === b.dataset.pin);
+  const resetPin = async u => {
     const ok = await modal({ title: `Reset password for ${u.name}`, size: 'sm', body: `<label>New temporary password<input name="pin" required minlength="10" autocomplete="off"><span class="hint">At least 10 characters.</span></label>`,
       actions: [{ label: 'Cancel', value: false }, { label: 'Reset', kind: 'primary', onClick: async api => { await resetPassword(u.id, api.form.elements.pin.value); } }] });
     if (ok) toast('Password reset. Share it privately.', 'success');
-  }));
+  };
   loadMfaCard(pane, user);
-  pane.querySelectorAll('[data-mfa]').forEach(b => b.addEventListener('click', async () => {
-    const u = users.find(x => x.id === b.dataset.mfa);
+  const resetMfa = async u => {
     if (!await confirmDialog(`${u.name} will be able to sign in with just their password until they set up two-step verification again.`, { title: `Reset two-step verification for ${u.name}?`, confirmLabel: 'Reset', danger: true })) return;
     try { await resetUserMfa(u.id); toast('Two-step verification reset. Ask them to set it up again.', 'success'); } catch (e) { toast(e.message, 'error'); }
-  }));
-  pane.querySelectorAll('[data-st]').forEach(b => b.addEventListener('click', async () => {
-    const u = users.find(x => x.id === b.dataset.st); const next = u.status === 'active' ? 'inactive' : 'active';
+  };
+  const toggleUser = async u => {
+    const next = u.status === 'active' ? 'inactive' : 'active';
     if (next === 'inactive' && u.role === 'admin' && admins <= 1) { toast('You cannot deactivate the only active administrator.', 'error'); return; }
     if (!await confirmDialog(`${next === 'inactive' ? 'Deactivate' : 'Activate'} ${u.name}?`, { danger: next === 'inactive', confirmLabel: next === 'inactive' ? 'Deactivate' : 'Activate' })) return;
-    await setUserStatus(u.id, next); toast('User updated.', 'success'); ctx.reload();
-  }));
+    try { await setUserStatus(u.id, next); toast('User updated.', 'success'); ctx.reload(); } catch (e) { toast(e.message, 'error'); }
+  };
+  pane.querySelectorAll('[data-umenu]').forEach(btn => {
+    const u = users.find(x => x.id === btn.dataset.umenu), items = [];
+    if (!(u.role === 'admin' && u.id !== user.id)) items.push({ label: 'Reset password', icon: 'key', onClick: () => resetPin(u) });
+    if (u.id !== user.id && u.role !== 'admin') items.push({ label: 'Reset two-step verification', icon: 'shield', onClick: () => resetMfa(u) });
+    if (u.id !== user.id) { if (items.length) items.push({ divider: true }); items.push({ label: u.status === 'active' ? 'Deactivate user' : 'Activate user', icon: u.status === 'active' ? 'circlex' : 'circlecheck', danger: u.status === 'active', onClick: () => toggleUser(u) }); }
+    if (items.length) actionMenu(btn, items); else btn.remove();
+  });
 }
 
 /* ====================================================================== Records & export */
