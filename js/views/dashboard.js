@@ -2,6 +2,7 @@
    - The attention queue covers every pipeline (loans, expenses, policy, dividends, Social Fund, cycle) and only lists what THIS role can act on.
    - Ledger verification is slow, so it loads after the page has painted instead of blocking it. */
 
+import { STALE_DAYS } from '../backup.js';
 import { esc, money, icon, kpi, pageHeader, fmtDate, barChart, emptyState, alertBox, daysBetween } from '../ui.js';
 import { can, ROLES } from '../auth.js';
 import { dashboardStats } from '../domain.js';
@@ -61,6 +62,7 @@ export function buildQueue({ user, cycle, f, integrity }) {
   }
   if (f.dividends.count && can('cycle.manage')) add('warn', 'wallet', `${plural(f.dividends.count, 'dividend')} not yet paid · ${money(f.dividends.total)}`, 'Pay out the share-out from the closed cycle.', '#/settings?tab=cycles');
 
+  if (can('user.manage') && (f.backupDays == null || f.backupDays > STALE_DAYS)) add('warn', 'database', 'Back up your records', f.backupDays == null ? 'No backup has been made yet. Download one in case something goes wrong.' : `The last backup was ${plural(f.backupDays, 'day')} ago.`, '#/settings?tab=data');
   if (f.dueSoon.count && can('loan.prepare')) add('info', 'calendar', `${plural(f.dueSoon.count, 'instalment')} due in the next 7 days · ${money(f.dueSoon.total)}`, `From ${plural(f.dueSoon.borrowers, 'borrower')}. Remind them before the due date.`, '#/loans?stage=active');
   return q.sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
 }

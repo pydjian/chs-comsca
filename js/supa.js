@@ -18,7 +18,7 @@ const authStore = {
 let client = null;
 export async function sb() {
   if (client) return client;
-  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm');
+  const { createClient } = await import('../vendor/supabase-js.esm.js');
   client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, storageKey: 'comsca.auth', storage: authStore },
   });

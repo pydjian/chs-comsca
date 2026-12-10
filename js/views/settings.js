@@ -505,7 +505,7 @@ async function dataTab({ pane, user, ctx }) {
       const b = await buildBackup(data);
       download(`comsca-backup-${today()}.json`, JSON.stringify(b), 'application/json');
       rpc('rpc_log_backup', { p_kind: 'json', p_detail: b.manifest.counts }).catch(() => {});
-      recordBackup(); pane.querySelector('#bkAge').className = 'badge ok'; pane.querySelector('#bkAge').textContent = `Last: ${fmtDate(today())}`;
+      recordBackup(); rpc('rpc_record_backup').catch(() => {}); pane.querySelector('#bkAge').className = 'badge ok'; pane.querySelector('#bkAge').textContent = `Last: ${fmtDate(today())}`;
       toast(`Backup saved: ${Object.values(b.manifest.counts).reduce((a, c) => a + c, 0)} records, checksum ${b.manifest.checksum.slice(0, 8)}…`, 'success');
     } catch (ex) { toast(ex.message, 'error'); }
     btn.disabled = false;

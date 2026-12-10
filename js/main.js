@@ -17,6 +17,7 @@ import { openChangePassword } from './views/account.js';
 import { applyTheme, themeControl, bindThemeControl } from './theme.js';
 import { renderAssembly } from './views/assembly.js';
 import { openTwoStep } from './views/twostep.js';
+import { openHelp, openPrivacy } from './about.js';
 import './receipt.js';
 import { bioSupported, bioSupportedNow, bioEnabled, enableBio, disableBio, showLock, hideLock, watchBackground } from './biometric.js';
 import { renderSocial } from './views/social.js';
@@ -200,6 +201,8 @@ function buildShell() {
             <button type="button" role="menuitem" id="changePw">${icon('key', 18)}<span>Account &amp; password</span></button>
             <button type="button" role="menuitem" id="twoStep">${icon('shield', 18)}<span>Two-step verification</span></button>
             ${bioSupportedNow() ? `<button type="button" role="menuitem" id="bioMenu">${icon('fingerprint', 18)}<span class="bio-lbl">${bioLabel()}</span></button>` : ''}
+            <button type="button" role="menuitem" id="helpMenu">${icon('info', 18)}<span>Help &amp; contact</span></button>
+            <button type="button" role="menuitem" id="privacyMenu">${icon('shield', 18)}<span>Privacy notice</span></button>
             <hr>
             <button type="button" role="menuitem" id="signOut" class="danger">${icon('logout', 18)}<span>Sign out</span></button>
           </div>
@@ -226,6 +229,8 @@ function buildShell() {
   initInstallUI();
   initBell();
   document.getElementById('changePw').addEventListener('click', openChangePassword);
+  document.getElementById('helpMenu').addEventListener('click', () => { openHelp(); });
+  document.getElementById('privacyMenu').addEventListener('click', () => { openPrivacy(); });
   document.getElementById('bioMenu')?.addEventListener('click', toggleBio);
   document.getElementById('twoStep').addEventListener('click', async () => { if (await openTwoStep()) refreshBell(); });
   paintConnectivity();

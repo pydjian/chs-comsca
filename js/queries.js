@@ -6,6 +6,7 @@ import { all, byIndex } from './db.js';
 import { loanOutstanding } from './domain.js';
 import { today, balances, incomeStatement, verifyAll } from './ledger.js';
 import { daysBetween } from './ui.js';
+import { backupAgeAny } from './backup.js';
 
 /** Map<memberId, {balance, contributed, withdrawn, outstanding, activeLoans, lastDate}> */
 export async function memberSummaries() {
@@ -155,6 +156,7 @@ export async function attentionFacts(userId) {
               payTotal: openSocial.filter(r => r.status === 'approved').reduce((s, r) => s + r.amount, 0) },
     dueSoon: { count: dueSoon.length, total: dueSoon.reduce((s, r) => s + r.owed, 0), borrowers: new Set(dueSoon.map(r => r.memberId)).size },
     overdue: { count: overdueRows.length, total: overdueRows.reduce((s, r) => s + r.owed, 0), borrowers: new Set(overdueRows.map(r => r.memberId)).size },
+    backupDays: await backupAgeAny(),
     contribDue: { missing: activeMembers.filter(m => !paidThisMonth.has(m.id)).length, of: activeMembers.length },
   };
 }
