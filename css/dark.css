@@ -111,3 +111,4 @@
 .theme-seg button[aria-checked=true]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--line-2),0 1px 3px #0003}
 .theme-seg button:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 .modal .me-theme{padding:.2rem 0 .4rem}
+[data-theme=dark] .avatar[style*="--brand"]{color:#04261c;text-shadow:none}

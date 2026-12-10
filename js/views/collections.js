@@ -514,7 +514,7 @@ function paintExpenses(pane, { user, policy, cycle, expenses, ctx, mount }) {
         <div class="full"><button class="btn primary" type="submit">Record expense</button> <span class="err" id="xe" role="alert"></span></div>
       </form></div>` : ''}
     <div class="card flush"><div class="card-head"><h3>Expenses</h3></div>
-      ${expenses.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable"><thead><tr><th>Date</th><th>For</th><th>Status</th><th class="num">Amount</th><th></th></tr></thead><tbody>
+      ${expenses.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable"><thead><tr><th>Date</th><th>For</th><th>Status</th><th class="num">Amount</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
         ${expenses.map(x => { const [tone, label] = EXP_BADGE[x.status] || ['neutral', x.status]; return `<tr>
           <td class="lead" data-label="Date">${fmtDate(x.date)}</td>
           <td data-label="For"><span class="cell-main">${esc(x.memo)}</span><span class="cell-sub" style="display:block">${esc(x.method === 'cash' ? 'Cash' : 'Digital')}${x.decisionNote ? ' · ' + esc(x.decisionNote) : ''}${x.reversalReason ? ' · ' + esc(x.reversalReason) : ''}</span></td>
@@ -581,7 +581,7 @@ function paintHistory(pane, { savings, memberOf, cycle, ctx, mount }) {
     const list = rows(); const p = paginate(list, H.page, pageSize(25)); H.page = p.page;
     const net = list.reduce((s, r) => s + (r.type === 'withdrawal' ? -r.amount : r.amount), 0);
     pane.querySelector('#hlist').innerHTML = list.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable">
-      <thead><tr><th>Date</th><th>Member</th><th>Type</th><th>Method</th><th class="hide-m">Reference</th><th class="num">Amount</th><th></th></tr></thead>
+      <thead><tr><th>Date</th><th>Member</th><th>Type</th><th>Method</th><th class="hide-m">Reference</th><th class="num">Amount</th><th><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>${p.rows.map(r => { const m = memberOf.get(r.memberId); return `<tr>
         <td class="lead" data-label="Date">${fmtDate(r.date)}</td>
         <td data-label="Member"><span class="cell-main">${esc(m?.name || '—')}</span> <span class="cell-sub">${esc(m?.memberNo || '')}</span></td>

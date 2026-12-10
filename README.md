@@ -84,7 +84,7 @@ Open the site, enter the setup code and create the administrator. Then, **immedi
 2. **Settings → Users & access**: add a **second administrator** (policy changes need two) and the treasurer and auditor.
 3. Turn on **two-step verification** for your own account (Account menu), then, in Settings → Users & access, switch on **Required two-step verification** for administrators and treasurers.
 4. **Authentication → Rate limits**: check that sign-in attempts are limited (the default is fine).
-5. **Backups.** The free plan has no automatic backups. In **Settings → Records & export** download a backup now and then at least monthly; the dashboard reminds administrators after 30 days. Keep a copy off-site.
+5. **Backups.** The free plan has no automatic backups, so set up the weekly **encrypted off-site copy** (`docs/BACKUP-AND-RESTORE.md`, about 15 minutes) and also download one from **Settings → Records & export** now and then. The dashboard reminds administrators after 30 days without a backup. Practise a restore once.
 
 ### 8. Keep a free project awake
 Free Supabase projects pause after a week of no use. `.github/workflows/keepalive.yml` pings the database once a day. After you push, open the repository's **Actions** tab, choose *Keep Supabase awake* and click **Run workflow** once to confirm it works.
@@ -121,9 +121,12 @@ node tests/e2e.mjs   # drives the real interface in Chromium against the same mi
 ```
 
 ## Maintenance notes
-* The service worker (`sw.js`) caches the app. **Raise `CACHE` (for example `comsca-chs-v68`) every time you publish**, and add new files to its list; the app shows "A new version is ready" and its build number in Help.
+* The service worker (`sw.js`) caches the app. **Raise the cache number every time you publish** (`node scripts/bump-cache.mjs`; the pull-request checks fail if you forget), and add new files to its list; the app shows "A new version is ready" and its build number in Help.
 * Third-party code lives in `vendor/` (Supabase client) and `fonts/` (Inter, Lora) so nothing loads from the internet at run time. To update the client, rebuild `vendor/supabase-js.esm.js` as described in `vendor/README.txt`.
 * Reversals are blocked once a cycle is closed. A payment can only be reversed if it is the latest on that loan. The app needs an internet connection to save anything.
+
+## Contributing
+See `CONTRIBUTING.md`: branch → pull request → green checks → merge. `.github/workflows/test.yml` runs the database tests and the browser tests for you.
 
 ## Licence
 MIT; see `LICENSE`. © 2026 Wilfred John C. Ortinero.

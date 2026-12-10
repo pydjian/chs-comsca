@@ -1,3 +1,18 @@
 # Dependencies
 node_modules/
 
+
+# Editor and tool state (personal to each computer)
+.idea/
+.vscode/
+supabase/.temp/
+
+# Backups and exports must never be committed (they hold members' records)
+backup/
+*.gpg
+*.bundle
+comsca-backup-PRIVATE.asc
+
+# Local test output
+/tmp/
+*.log

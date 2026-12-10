@@ -78,7 +78,7 @@ export function renderSetup(root, onComplete) {
 
   function paint() {
     root.innerHTML = `
-      <div class="auth-wrap"><form class="card auth-card wide" id="setupForm" novalidate>
+      <main class="auth-wrap"><form class="card auth-card wide" id="setupForm" novalidate>
         <div class="auth-brand"><img class="seal" src="icons/logo-128.png" alt="" width="72" height="72"><h1>Set up CoMSCA</h1><small>Cabalinadan High School · Community Managed Savings &amp; Credit Association</small></div>
         ${stepper()}
         <div class="form-section" style="gap:1rem">${panes[state.step]()}</div>
@@ -88,7 +88,7 @@ export function renderSetup(root, onComplete) {
           <button class="btn primary lg" type="submit">${state.step === STEPS.length - 1 ? 'Create association' : 'Continue'}${state.step < STEPS.length - 1 ? icon('right', 16) : ''}</button>
         </div>
         <p class="auth-foot">${icon('database', 14)}Records are stored securely online, with every change logged.</p>
-      </form></div>`;
+      </form></main>`;
     bindToggles(root);
     const form = root.querySelector('#setupForm');
     const err = root.querySelector('#setupErr');
@@ -168,7 +168,7 @@ export function renderSetup(root, onComplete) {
 export function renderLogin(root, onSuccess) {
   let notice = ''; try { notice = sessionStorage.getItem('comsca.notice') || ''; sessionStorage.removeItem('comsca.notice'); } catch { /* ignore */ }
   root.innerHTML = `
-    <div class="auth-wrap"><form class="card auth-card" id="loginForm" novalidate>
+    <main class="auth-wrap"><form class="card auth-card" id="loginForm" novalidate>
       <div class="auth-brand"><img class="seal" src="icons/logo-128.png" alt="" width="72" height="72"><h1>CoMSCA</h1><small>Cabalinadan High School</small></div>
       ${notice ? `<div class="alert info" role="status">${esc(notice)}</div>` : ''}
       <label>Username<input name="username" autocomplete="username" required autocapitalize="none" spellcheck="false" autofocus></label>
@@ -179,7 +179,7 @@ export function renderLogin(root, onSuccess) {
       <p class="hint" style="text-align:center">Forgot your password? Ask the treasurer or an administrator to reset it.<br>Repeated wrong attempts are slowed down automatically.</p>
       <p class="auth-foot" id="loginConn"></p>
       <p class="auth-links"><button type="button" class="linkbtn" id="authHelp">Help</button><span aria-hidden="true"> · </span><button type="button" class="linkbtn" id="authPrivacy">Privacy notice</button></p>
-    </form></div>`;
+    </form></main>`;
   const form = root.querySelector('#loginForm');
   form.querySelector('#authHelp').addEventListener('click', () => openHelp());
   form.querySelector('#authPrivacy').addEventListener('click', () => openPrivacy());

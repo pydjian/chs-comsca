@@ -1,0 +1,31 @@
+# Weekly encrypted copy of the database, kept as a private workflow artifact for 90 days.
+# Only the owner of the matching private key can open it, so it is safe even though this repository is public.
+# One-time setup: docs/BACKUP-AND-RESTORE.md
+name: Encrypted backup
+
+on:
+  schedule:
+    - cron: '41 19 * * 0'      # Sundays 19:41 UTC = Monday 03:41 in the Philippines
+  workflow_dispatch: {}         # Run it by hand: Actions → Encrypted backup → Run workflow
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the encrypted backup
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PUBLIC_KEY: ${{ secrets.BACKUP_PUBLIC_KEY }}
+        run: bash scripts/offsite-backup.sh
+      - name: Keep it for 90 days
+        uses: actions/upload-artifact@v4
+        with:
+          name: comsca-backup-${{ github.run_id }}
+          path: backup/*.gpg
+          retention-days: 90
+          if-no-files-found: error

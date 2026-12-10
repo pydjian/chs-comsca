@@ -28,6 +28,27 @@ import { renderReports } from './views/reports.js';
 import { renderAudit } from './views/audit.js';
 import { renderSettings } from './views/settings.js';
 
+/* Screen readers navigate by heading level. Cards use small headings for looks, so tell assistive tech the true outline
+   (never skip a level) without changing how anything is drawn. One observer for the whole app, started once. */
+let headingWatch = false;
+function watchHeadings() {
+  if (headingWatch) return; headingWatch = true;
+  let queued = 0;
+  new MutationObserver(() => {
+    if (queued) return;
+    queued = requestAnimationFrame(() => {
+      queued = 0; const view = document.getElementById('view'); if (!view) return; let prev = 0;
+      view.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach(h => {
+        if (!h.getClientRects().length) return;          // print-only and hidden headings are not part of the outline
+        const real = Number(h.tagName[1]), want = Math.min(real, prev + 1 || 1);
+        if (want !== real) { if (h.getAttribute('aria-level') !== String(want)) { h.setAttribute('role', 'heading'); h.setAttribute('aria-level', want); } }
+        else if (h.hasAttribute('aria-level')) { h.removeAttribute('aria-level'); h.removeAttribute('role'); }
+        prev = want;
+      });
+    });
+  }).observe(document.body, { childList: true, subtree: true });
+}
+
 applyTheme();
 const IDLE_LIMIT_MS = 10 * 60_000;
 const IDLE_WARN_MS = 60_000;
@@ -387,6 +408,7 @@ function parseHash() {
 }
 
 async function route() {
+  watchHeadings();
   const user = session();
   if (!user) return boot();
   invalidate(); resetLedgerCache();      // always show the database's current state, not a stale copy

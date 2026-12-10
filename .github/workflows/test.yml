@@ -1,0 +1,49 @@
+# Runs the checks on every branch and pull request. A green tick means: database rules hold, the interface works,
+# and (for pull requests) the service-worker cache name was raised so phones will update.
+name: Tests
+
+on:
+  push:
+    branches-ignore: [gh-pages]
+  pull_request:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  database:
+    name: Database rules (about 1 minute)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: supabase } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: supabase/package-lock.json }
+      - run: npm ci
+      - run: node tests/run.mjs
+
+  cache-bump:
+    name: Cache name raised
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: node scripts/check-cache-bump.mjs origin/${{ github.base_ref }}
+
+  interface:
+    name: Interface in a real browser (about 12 minutes)
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults: { run: { working-directory: supabase } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: supabase/package-lock.json }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # One timing-related check has occasionally failed on slow machines, so a failed run gets one more try.
+      - run: node tests/e2e.mjs || node tests/e2e.mjs

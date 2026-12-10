@@ -66,7 +66,7 @@ a{color:var(--brand-2)}
 .sidebar .me{border-top:1px solid #ffffff18;margin:.5rem -.2rem 0;padding:.85rem .6rem 0}
 .avatar{background:linear-gradient(145deg,#c9a24b,#9c7a2c);color:#1c1400;font-weight:800;box-shadow:0 4px 10px -4px #000a}
 /* On light surfaces the avatar is emerald with white initials (the dark-on-dark pairing was unreadable) */
-.picked .avatar,.card .avatar{background:linear-gradient(145deg,#14694d,#0a3d2f);color:#fff;box-shadow:0 0 0 2px #fff,0 0 0 3.5px #c9a24b;text-shadow:0 1px 1px #0005}
+.picked .avatar,.card .avatar{background:linear-gradient(145deg,#14694d,#0a3d2f);color:#fff;box-shadow:0 0 0 2px #fff,0 0 0 3.5px #c9a24b}
 
 /* ---------- Top bar & mobile nav ---------- */
 .topbar{background:rgba(255,255,255,.72);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px);border-bottom:1px solid #e3e8e2cc}

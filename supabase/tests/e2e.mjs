@@ -845,7 +845,7 @@ console.log('\nAcknowledgement receipts');
   await p.click('.modal .btn:has-text("Close")'); await p.waitForTimeout(300);
   await p.click('#chkRcpt'); await p.waitForSelector('.modal [name=no]');
   await p.fill('.modal [name=no]', no1); await p.fill('.modal [name=code]', code1); await p.click('.modal .btn.primary:has-text("Check")'); await p.waitForFunction(() => /Genuine receipt|does not match|No receipt/i.test(document.querySelector('#chkOut')?.textContent || ''), null, { timeout: 15000 }).catch(() => {});
-  check('checking the number with its code says genuine', /Genuine receipt/.test(await p.textContent('#chkOut')));
+  check('checking the number with its code says genuine', /Genuine receipt/.test(await p.textContent('#chkOut')), (await p.textContent('#chkOut')).slice(0, 200));
   await p.fill('.modal [name=code]', 'ZZZZZZ'); await p.click('.modal .btn.primary:has-text("Check")'); await p.waitForTimeout(500);
   check('a wrong code says not genuine', /not genuine/i.test(await p.textContent('#chkOut')));
   await p.click('.modal .btn:has-text("Close")'); await p.waitForTimeout(300);
@@ -906,6 +906,32 @@ console.log('\nDistribution polish: self-contained, privacy notice, help, backup
   check('the bundled Supabase client loads from the app and works', lib === 'function:function:function', lib);
   await p2.close();
   await q1(`update org_settings set value = 'null'::jsonb where key = 'last_backup_at' returning 1`);
+}
+
+console.log('\nAccessibility (axe-core, WCAG 2.1 A/AA) and the statement guide');
+{
+  const { createRequire } = await import('node:module'); const AXE = (await import('node:fs')).readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+  const scan = async label => {
+    await p.waitForTimeout(600); await p.evaluate(AXE);
+    const v = await p.evaluate(async () => (await axe.run(document, { resultTypes: ['violations'], runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] } })).violations.map(x => `${x.id} (${x.nodes.length}): ${x.nodes[0].target.join(' ')}`));
+    check(`${label}: no accessibility violations`, v.length === 0, v.join(' | '));
+  };
+  for (const theme of ['light', 'dark']) {
+    await p.setViewportSize({ width: 1360, height: 860 });
+    await p.evaluate(() => { sessionStorage.clear(); localStorage.removeItem('comsca.auth'); }); await p.goto(BASE + 'index.html'); await p.waitForSelector('#loginForm');
+    await p.evaluate(t => { document.documentElement.dataset.theme = t; }, theme); await scan(`${theme} sign-in`);
+    await login('admin', PW); await p.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
+    for (const r of ['dashboard', 'collections', 'loans', 'reports', 'settings?tab=users', 'settings?tab=data']) { await go(r); await scan(`${theme} ${r}`); }
+    await p.setViewportSize({ width: 390, height: 844 }); await go('settings?tab=users'); await scan(`${theme} phone users`);
+    await login('m001', 'maria member pass'); await p.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
+    await go('me'); await scan(`${theme} member overview`); await p.click('[data-tab=statement]'); await scan(`${theme} member statement`);
+    if (theme === 'light') {
+      await p.click('[data-guide]'); await p.waitForSelector('.modal');
+      check('the statement guide explains the boxes, tables and verification code', /Savings balance/.test(await p.textContent('.modal')) && /verification code/i.test(await p.textContent('.modal')) && /Print this guide/.test(await p.textContent('.modal')));
+      await p.click('.modal .btn.primary'); await p.waitForTimeout(300);
+    }
+  }
+  await p.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
 }
 
 console.log('\nRequired two-step verification for officers');
@@ -1018,6 +1044,6 @@ console.log('\nNames typed by officers are shown as text, never as page code');
   errs.length = mark;   // the trapped image is expected to complain about its address
 }
 console.log('\nBrowser console errors:', JSON.stringify(errs.filter(e => !/favicon|Failed to load resource/.test(e))));
-check('no console errors', errs.filter(e => !/favicon|Failed to load resource/.test(e)).length === 0);
+check('no console errors', errs.filter(e => !/favicon|Failed to load resource/.test(e)).length === 0, errs.filter(e => !/favicon|Failed to load resource/.test(e)).slice(0, 3).join(' | ').slice(0, 400));
 console.log(`\n${pass} passed, ${fail} failed. Screenshots in ${OUT}`);
 await browser.close(); server.close(); process.exit(fail ? 1 : 0);

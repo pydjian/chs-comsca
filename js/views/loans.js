@@ -114,7 +114,7 @@ export async function renderLoans(mount, ctx) {
       active: ['No active loans yet.', 'No active loans'], closed: ['Closed and rejected loans will appear here.', 'No history yet'], all: ['Create the first loan request to get started.', 'No loans yet'],
     }[L.stage];
     el.innerHTML = list.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable">
-      <thead><tr><th>Member</th><th class="num">Principal</th><th class="hide-m">Terms</th><th class="num">${L.stage === 'active' || L.stage === 'followup' ? 'Balance' : 'Interest'}</th><th>${L.stage === 'active' || L.stage === 'followup' ? 'Next due' : 'Status'}</th><th></th></tr></thead>
+      <thead><tr><th>Member</th><th class="num">Principal</th><th class="hide-m">Terms</th><th class="num">${L.stage === 'active' || L.stage === 'followup' ? 'Balance' : 'Interest'}</th><th>${L.stage === 'active' || L.stage === 'followup' ? 'Next due' : 'Status'}</th><th><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>${p.rows.map(l => {
         const m = memberOf.get(l.memberId); const od = loanOverdue(l); const nx = nextInstalment(l); const t = loanTotals(l);
         return `<tr class="click" tabindex="0" data-id="${l.id}" aria-label="Open loan for ${esc(m?.name || '')}">
@@ -294,7 +294,7 @@ export async function renderLoans(mount, ctx) {
           ${sched.map(r => { const paid = !projected && r.paidPrincipal >= r.principal && r.paidInterest >= r.interest; const late = !projected && !paid && today() > r.graceUntil;
             return `<tr><td>${r.n}</td><td>${fmtDate(r.dueDate)}</td><td class="num">${money(r.principal)}</td><td class="num">${money(r.interest)}</td><td class="num">${money(r.total)}</td>
             <td>${projected ? '—' : paid ? '<span class="badge ok">Paid</span>' : late ? '<span class="badge danger">Overdue</span>' : (r.paidPrincipal + r.paidInterest > 0 ? '<span class="badge warn">Partial</span>' : '<span class="badge neutral">Upcoming</span>')}</td></tr>`; }).join('')}</tbody></table></div></div>
-        ${reps.length ? `<div class="card flush"><div class="card-head"><h3>Payments received</h3></div><div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Date</th><th class="num">Paid</th><th class="num">Principal</th><th class="num">Interest</th><th class="num">Penalty</th><th></th></tr></thead><tbody>
+        ${reps.length ? `<div class="card flush"><div class="card-head"><h3>Payments received</h3></div><div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Date</th><th class="num">Paid</th><th class="num">Principal</th><th class="num">Interest</th><th class="num">Penalty</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
           ${reps.map(r => `<tr><td>${fmtDate(r.date)}</td><td class="num">${money(r.amount)}</td><td class="num">${money(r.principalPaid)}</td><td class="num">${money(r.interestPaid)}</td><td class="num">${r.penaltyPaid ? money(r.penaltyPaid) : '—'}</td><td class="nowrap">${receiptBtn('repayment', r.id)}${canRelease && r.id === latestRep?.id ? ` <button class="btn sm" data-revpay="${r.id}">Reverse</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`,
       footer: `<div class="foot-stack">
         ${(loan.status === 'pending' && canApprove) || (loan.status === 'approved' && canRelease) || (loan.status === 'active' && canRelease) ? `<div class="foot-main">

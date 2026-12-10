@@ -73,7 +73,7 @@ export async function renderSocial(mount, ctx) {
   function paintRequests() {
     if (!requests.length) { pane.innerHTML = emptyState('No spending requests yet. When members agree to use the fund — a donation, a flower, an emergency — add it here, then record the vote.', { ic: 'gift' }); return; }
     pane.innerHTML = `<div class="card flush"><div class="tbl-wrap" style="max-height:none"><table class="rtable">
-      <thead><tr><th>Request</th><th class="num">Amount</th><th>Status</th><th>Vote</th><th></th></tr></thead><tbody>
+      <thead><tr><th>Request</th><th class="num">Amount</th><th>Status</th><th>Vote</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
       ${requests.map(r => `<tr>
         <td class="lead" data-label="Request"><div class="cell-main">${esc(r.purpose)}</div>
           <div class="cell-sub">${r.kind === 'donation' ? 'Donation' : 'Expense'}${r.beneficiary ? ' · ' + esc(r.beneficiary) : ''} · ${fmtDate(r.requestedAt.slice(0, 10))}</div></td>
@@ -94,7 +94,7 @@ export async function renderSocial(mount, ctx) {
     const rows = (cycle ? thisCycle : contribs).slice(0, 200);
     if (!rows.length) { pane.innerHTML = emptyState('No Social Fund contributions yet. They are usually recorded on the Collections → Meeting collection sheet.', { ic: 'banknote' }); return; }
     pane.innerHTML = `<div class="card flush"><div class="tbl-wrap" style="max-height:none"><table class="rtable">
-      <thead><tr><th>Date</th><th>Member</th><th class="num">Amount</th><th>Paid by</th><th>Note</th><th></th></tr></thead><tbody>
+      <thead><tr><th>Date</th><th>Member</th><th class="num">Amount</th><th>Paid by</th><th>Note</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
       ${rows.map(c => `<tr><td data-label="Date">${fmtDate(c.date)}</td>
         <td class="lead" data-label="Member"><div class="cell-main">${esc(memberOf.get(c.memberId)?.name || '—')}</div><div class="cell-sub">${esc(memberOf.get(c.memberId)?.memberNo || '')}</div></td>
         <td class="num" data-label="Amount">${money(c.amount)}</td>
