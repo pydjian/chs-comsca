@@ -1,3 +1,1 @@
-{ "name": "comsca-db-tests", "private": true, "type": "module",
-  "scripts": { "test": "node tests/run.mjs", "e2e": "node tests/e2e.mjs", "e2e:setup": "playwright install chromium" },
-  "devDependencies": { "@electric-sql/pglite": "^0.3.0", "playwright": "^1.48.0" } }
+{"name":"comsca-db-tests","private":true,"type":"module","scripts":{"test":"node tests/run.mjs","e2e":"node tests/e2e.mjs","e2e:setup":"playwright install chromium"},"devDependencies":{"@electric-sql/pglite":"^0.3.0","axe-core":"^4.10.2","playwright":"^1.48.0"}}

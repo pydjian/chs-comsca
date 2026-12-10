@@ -159,7 +159,7 @@ async function cyclesTab({ pane, user, ctx }) {
       <div class="card-head"><h2>${esc(active.name)}</h2><span class="badge ${left < 0 ? 'danger' : 'ok'}">${left < 0 ? 'ended' : 'active'}</span><div class="spacer"></div>
         <button class="btn" id="editCycle">Edit name &amp; period</button>
         <button class="btn danger" id="closeCycle">Close cycle &amp; compute share-out</button></div>
-      <div class="progress" role="progressbar" aria-valuenow="${elapsed}" aria-valuemin="0" aria-valuemax="100"><i style="width:${elapsed}%"></i></div>
+      <div class="progress" role="progressbar" aria-label="Cycle time elapsed" aria-valuenow="${elapsed}" aria-valuemin="0" aria-valuemax="100"><i style="width:${elapsed}%"></i></div>
       <p class="hint" style="margin-top:.5rem">${fmtDate(active.startDate)} → ${fmtDate(active.endDate)} · ${left >= 0 ? left + ' days left' : -left + ' days past the end date'}</p>`
     : `${emptyState('Open a cycle to start recording contributions and loans.', { title: 'No active cycle', ic: 'calendar', action: '<button class="btn primary" id="newCycle">Open a cycle</button>' })}`}</div>
 
@@ -170,7 +170,7 @@ async function cyclesTab({ pane, user, ctx }) {
     ${closed.length ? `<div class="card flush"><div class="card-head"><h3>Share-out</h3>
       <select id="shareSel" aria-label="Cycle" style="width:auto">${closed.map(c => `<option value="${c.id}" ${c.id === ST.shareCycle ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select><div class="spacer"></div>
       ${divs.some(d => !d.paidAt) ? `<button class="btn primary" id="payAll">Pay all unpaid…</button>` : ''}</div>
-      ${divs.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable"><thead><tr><th>Member</th><th class="num">Average balance</th><th class="num">% of pool</th><th class="num">Dividend</th><th>Status</th><th></th></tr></thead><tbody>
+      ${divs.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable"><thead><tr><th>Member</th><th class="num">Average balance</th><th class="num">% of pool</th><th class="num">Dividend</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
       ${divs.map(d => { const m = memberOf.get(d.memberId); return `<tr><td class="lead" data-label="Member"><span class="cell-main">${esc(m?.name || '—')}</span> <span class="cell-sub">${esc(m?.memberNo || '')}</span></td>
         <td class="num" data-label="Average">${money(d.averageBalance)}</td><td class="num" data-label="Share">${(d.share / Math.max(1, divs.reduce((s, x) => s + x.share, 0)) * 100).toFixed(2)}%</td><td class="num" data-label="Dividend"><b>${money(d.share)}</b></td>
         <td data-label="Status">${d.paidAt ? `<span class="badge ok">Paid ${fmtDate(d.paidAt.slice(0, 10))}</span>` : '<span class="badge warn">Unpaid</span>'}</td>
@@ -402,7 +402,7 @@ async function usersTab({ pane, user, ctx }) {
 
   pane.innerHTML = `
     <div class="card flush"><div class="card-head"><h3>People with access</h3><div class="spacer"></div><button class="btn primary" id="addUser">${icon('plus', 16)}Add user</button></div>
-      <div class="tbl-wrap" style="max-height:none"><table class="rtable users-t"><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Council office</th><th>Status</th><th></th></tr></thead><tbody>
+      <div class="tbl-wrap" style="max-height:none"><table class="rtable users-t"><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Council office</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
       ${users.map(u => `<tr><td class="lead" data-label="Name"><span class="cell-main">${esc(u.name)}</span>${u.id === user.id ? ' <span class="badge neutral">You</span>' : ''}${u.memberId && memberName.get(u.memberId) && memberName.get(u.memberId) !== u.name ? `<span class="cell-sub" style="display:block">Member record: ${esc(memberName.get(u.memberId))}</span>` : ''}</td>
         <td data-label="Username"><code>${esc(u.username)}</code></td><td data-label="Role"><span class="badge info">${esc(ROLES[u.role])}</span></td>
         <td data-label="Office" class="uoffice ${['admin', 'treasurer'].includes(u.role) && u.status === 'active' ? '' : 'none'}">${['admin', 'treasurer'].includes(u.role) && u.status === 'active' ? `<select class="office-sel" data-office="${u.id}" aria-label="Council office for ${esc(u.name)}"><option value="">None</option>${Object.entries(OFFICES).map(([k, v]) => `<option value="${k}" ${u.office === k ? 'selected' : ''}>${v}</option>`).join('')}</select>` : '<span class="hint">—</span>'}</td>
@@ -483,7 +483,7 @@ async function dataTab({ pane, user, ctx }) {
       <div class="row"><button class="btn primary" id="xlsxBtn">${icon('download', 16)}Download Excel workbook</button></div></div>
     <div class="card stack"><div class="card-head"><h3>Check a backup file</h3></div>
       <p class="hint">Choose a backup you saved earlier. This runs on your device only: nothing is uploaded and nothing in the live records changes.</p>
-      <input type="file" id="bkFile" accept=".json,application/json"><div id="bkOut"></div></div>
+      <input type="file" id="bkFile" accept=".json,application/json" aria-label="Choose a backup file to check"><div id="bkOut"></div></div>
     <div class="card stack"><div class="card-head"><h3>Spreadsheet exports</h3></div>
       <p class="hint">Plain tables you can open in Excel or Google Sheets.</p>
       <div class="row" style="flex-wrap:wrap;gap:.5rem"><button class="btn" data-csv="members">${icon('download', 16)}Members</button><button class="btn" data-csv="savings">${icon('download', 16)}Savings</button><button class="btn" data-csv="loans">${icon('download', 16)}Loans</button><button class="btn" data-csv="ledger">${icon('download', 16)}Ledger</button></div></div>`;

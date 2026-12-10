@@ -1,6 +1,7 @@
 /* Member self-service: a member sees ONLY their own record. Scoped by the signed-in
    user's memberId; nothing here reads another member's data. */
 
+import { openStatementGuide } from '../about.js';
 import { receiptBtn } from '../receipt.js';
 import { openStatement } from '../statement.js';
 import { openCycleSoa } from '../cyclesoa.js';
@@ -55,7 +56,7 @@ export async function renderPortal(mount, ctx) {
   const ledgerRows = [...stmt.ledger].reverse();
   const savingsTable = ledgerRows.length ? `
     <div class="tbl-wrap"><table class="rtable compact-act">
-      <thead><tr><th>Date</th><th>Type</th><th>Method</th><th class="num">Amount</th><th class="num">Balance</th><th></th></tr></thead>
+      <thead><tr><th>Date</th><th>Type</th><th>Method</th><th class="num">Amount</th><th class="num">Balance</th><th><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>${ledgerRows.map(t => `<tr>
         <td data-label="Date" class="lead">${fmtDate(t.date)}</td>
         <td data-label="Type">${badgeForStatus(t.type)}</td>
@@ -125,7 +126,7 @@ export async function renderPortal(mount, ctx) {
         ${divs.map(d => `<tr><td data-label="Cycle share" class="lead">Cycle share-out</td><td data-label="Average balance" class="num">${money(d.averageBalance)}</td><td data-label="Dividend" class="num">${money(d.share)}</td>
         <td data-label="Status">${d.paidAt ? `<span class="badge ok">Paid ${fmtDate(d.paidAt.slice(0, 10))}</span> ${receiptBtn('dividend', d.id)}` : '<span class="badge warn">Awaiting payout</span>'}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`,
     loans: `<div class="stack">${loanCards}</div>
-      ${repayments.length ? `<div class="card flush"><div class="card-head"><h3>Repayments</h3></div><div class="tbl-wrap"><table class="rtable"><thead><tr><th>Date</th><th class="num">Paid</th><th class="num">Principal</th><th class="num">Interest</th><th class="num">Penalty</th><th></th></tr></thead><tbody>
+      ${repayments.length ? `<div class="card flush"><div class="card-head"><h3>Repayments</h3></div><div class="tbl-wrap"><table class="rtable"><thead><tr><th>Date</th><th class="num">Paid</th><th class="num">Principal</th><th class="num">Interest</th><th class="num">Penalty</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
         ${repayments.map(r => `<tr><td data-label="Date" class="lead">${fmtDate(r.date)}</td><td data-label="Paid" class="num">${money(r.amount)}</td><td data-label="Principal" class="num">${money(r.principalPaid)}</td><td data-label="Interest" class="num">${money(r.interestPaid)}</td><td data-label="Penalty" class="num">${r.penaltyPaid ? money(r.penaltyPaid) : '—'}</td><td class="nolabel">${receiptBtn('repayment', r.id)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`,
     social: !soc ? alertBox('info', 'The Social Fund is not available yet. Please check back soon.') : `
       <section class="grid g4" aria-label="Social Fund">
@@ -140,7 +141,7 @@ export async function renderPortal(mount, ctx) {
           <li>It is used for emergencies and shared needs, such as donations. Each use needs the approval of a <b>majority of all members</b>.</li>
           <li>At the end of a cycle the members may share it out, in proportion to what each person paid in. Otherwise it carries over to the next cycle.</li></ul></div>
       <div class="card flush"><div class="card-head"><h3>What I have paid</h3></div>${soc.contributions.length ? `<div class="tbl-wrap"><table class="rtable">
-        <thead><tr><th>Date</th><th>Paid by</th><th class="num">Amount</th><th></th></tr></thead><tbody>${soc.contributions.map(c => `<tr>
+        <thead><tr><th>Date</th><th>Paid by</th><th class="num">Amount</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>${soc.contributions.map(c => `<tr>
           <td data-label="Date" class="lead">${fmtDate(c.date)}</td><td data-label="Paid by">${esc(c.method === 'cash' ? 'Cash' : (c.channel || 'Digital'))}${c.ref ? ` <span class="hint">· ${esc(c.ref)}</span>` : ''}</td>
           <td data-label="Amount" class="num">${money(c.amount)}</td><td class="nolabel">${receiptBtn('social', c.id)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('Your Social Fund contributions will show up here.', { ic: 'gift' })}</div>
       <div class="card flush"><div class="card-head"><h3>Where the fund was used</h3></div>${soc.spent.length ? `<div class="tbl-wrap"><table class="rtable">
@@ -154,7 +155,7 @@ export async function renderPortal(mount, ctx) {
       <div class="card">
         <div class="print-only" style="margin-bottom:1rem"><h2>${esc(policy.orgName)}</h2><p>Member statement · generated ${fmtDate(today())}</p></div>
         <div class="card-head"><div class="avatar" style="background:var(--brand)">${esc(initials(m.name))}</div><div><h2>${esc(m.name)}</h2><span class="hint">${esc(m.memberNo)} · member since ${fmtDate(m.joinedAt)}</span></div>
-          <div class="spacer"></div><div class="row no-print"><button class="btn primary" data-full>${icon('file', 16)}Full statement</button><button class="btn" data-soa>${icon('file', 16)}Cycle statement</button><button class="btn" data-print>${icon('printer', 16)}Print</button><button class="btn" data-csv>${icon('download', 16)}CSV</button></div></div>
+          <div class="spacer"></div><div class="row no-print"><button class="btn primary" data-full>${icon('file', 16)}Full statement</button><button class="btn" data-soa>${icon('file', 16)}Cycle statement</button><button class="btn" data-print>${icon('printer', 16)}Print</button><button class="btn ghost" data-guide>${icon('info', 16)}How to read this</button><button class="btn" data-csv>${icon('download', 16)}CSV</button></div></div>
         <div class="grid g4" style="margin-bottom:1rem">
           ${kpi({ label: 'Savings balance', value: money(stmt.balance), size: 'sm' })}
           ${kpi({ label: 'Total contributed', value: money(stmt.totalContributed), size: 'sm' })}
@@ -174,6 +175,7 @@ export async function renderPortal(mount, ctx) {
   mount.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.goto; renderPortal(mount, ctx); }));
   mount.querySelector('[data-soa]')?.addEventListener('click', async () => { try { await openCycleSoa(user.memberId); } catch (e) { toast(e.message, 'error'); } });
   mount.querySelector('[data-full]')?.addEventListener('click', () => openStatement(user.memberId));
+  mount.querySelector('[data-guide]')?.addEventListener('click', () => openStatementGuide());
   mount.querySelectorAll('[data-print]').forEach(b => b.addEventListener('click', () => printPage()));
   mount.querySelectorAll('[data-csv]').forEach(b => b.addEventListener('click', () => {
     download(`statement-${m.memberNo}-${today()}.csv`, toCSV(stmt.ledger, [

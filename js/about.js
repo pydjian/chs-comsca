@@ -1,6 +1,6 @@
 /* About CoMSCA: version, who to contact, the privacy notice and the Help page.
    These open as pop-ups so they work on the sign-in screen too (no account needed). */
-import { esc, modal, icon } from './ui.js';
+import { esc, modal, icon, printPage } from './ui.js';
 
 export const DEVELOPER = { name: 'Wilfred John C. Ortinero', phone: '+639263930728', phoneShown: '+63 926 393 0728', email: 'pydjian@gmail.com', facebook: 'facebook.com/pydjian' };
 export const SCHOOL = 'Cabalinadan High School';
@@ -57,10 +57,45 @@ export async function openPrivacy() {
   });
 }
 
+export async function openStatementGuide() {
+  await modal({
+    title: 'How to read your statement', size: 'lg', subtitle: `${SCHOOL} · CoMSCA`,
+    body: `<div class="stack prose">
+      <p>Your statement is a copy of what the association has recorded for you. Everything on it was entered by an officer and can be traced in the audit trail. Nothing is ever edited or erased; a mistake is fixed by a visible correcting entry.</p>
+      <h4>The four boxes at the top</h4>
+      <ul>
+        <li><b>Savings balance:</b> what you have saved and can still withdraw (contributions minus withdrawals).</li>
+        <li><b>Total contributed:</b> everything you have ever put in, including this cycle’s deposits.</li>
+        <li><b>Loan balance:</b> what you still owe on active loans, including interest not yet paid.</li>
+        <li><b>Social Fund paid:</b> your contributions to the shared welfare fund. This is not part of your savings.</li>
+      </ul>
+      <h4>The Savings table</h4>
+      <ul>
+        <li><b>Date, Type, Method:</b> when it happened, what it was (contribution, withdrawal, interest…) and how it was paid (cash, or the digital channel and reference number).</li>
+        <li><b>Amount:</b> the money moved. Withdrawals show with a minus sign.</li>
+        <li><b>Balance:</b> your savings after that line. Read down the column and each line should follow from the one before.</li>
+      </ul>
+      <h4>The Loans table</h4>
+      <ul>
+        <li><b>Taken, Term, Rate:</b> when the loan started, how many months, and the monthly interest rate (<i>flat</i> is charged on the original amount; <i>declining</i> on what is still owed).</li>
+        <li><b>Principal:</b> the amount you borrowed. <b>Outstanding:</b> what remains to pay. A dash means the loan is not active (paid, pending or declined).</li>
+      </ul>
+      <h4>Dividends</h4>
+      <p>At the end of a cycle the association’s earnings are shared according to how much, and for how long, each member saved. “Declared” is your share; “not yet paid out” is the part you have not received.</p>
+      <h4>Is my copy genuine?</h4>
+      <p>Each statement has a <b>verification code</b>. An officer can generate the statement again and compare codes: if the figures were changed on a copy, the code will not match. Individual payment receipts have their own code, which you can check under <b>Check a receipt</b>.</p>
+      <h4>If something looks wrong</h4>
+      <p>Note the date and amount, and show your receipt to the treasurer. Do not wait for the next cut-off. Corrections are quick and are recorded openly.</p>
+    </div>`,
+    actions: [{ label: 'Print this guide', onClick: () => { printPage(); return false; } }, { label: 'Close', kind: 'primary', value: true }],
+  });
+}
+
 export async function openHelp() {
   const build = await appBuild();
   await modal({
     title: 'Help', size: 'lg', subtitle: `${SCHOOL} · CoMSCA`,
+    onOpen: () => document.getElementById('helpStmt')?.addEventListener('click', () => openStatementGuide()),
     body: `<div class="stack prose">
       <h4>Put CoMSCA on your phone</h4>
       <ul>
@@ -77,6 +112,7 @@ export async function openHelp() {
       </ul>
       <h4>Common questions</h4>
       <ul>
+        <li><b>How do I read my statement?</b> <button type="button" class="linkbtn" id="helpStmt" style="padding:0">Open the guide</button></li>
         <li><b>I can’t see my loan or savings.</b> You only see your own records. If something looks missing, show the treasurer your statement and the date of the payment.</li>
         <li><b>I paid but it isn’t listed.</b> Entries appear once an officer records them. Ask for your receipt; each has a code you can check under <b>Check a receipt</b>.</li>
         <li><b>The app says I’m offline.</b> You can open the app without internet, but nothing can be saved until you reconnect.</li>
