@@ -878,10 +878,10 @@ console.log('\nDistribution polish: self-contained, privacy notice, help, backup
   await p.evaluate(() => { sessionStorage.clear(); localStorage.removeItem('comsca.auth'); }); await p.goto(BASE + 'index.html'); await p.waitForSelector('#loginForm');
   await p.click('#authPrivacy'); await p.waitForSelector('.modal');
   const pv = await p.textContent('.modal');
-  check('sign-in screen opens the privacy notice with the developer contact', /Privacy notice/.test(pv) && /Wilfred John C\. Ortinero/.test(pv) && /09263930728/.test(pv) && /pydjian@gmail\.com/.test(pv) && /Republic Act 10173/.test(pv));
+  check('sign-in screen opens the privacy notice with the developer contact', /Privacy notice/.test(pv) && /Wilfred John C\. Ortinero/.test(pv) && /\+63 926 393 0728/.test(pv) && /Developer/.test(pv) && /pydjian@gmail\.com/.test(pv) && /Republic Act 10173/.test(pv));
   await p.click('.modal .btn.primary'); await p.waitForTimeout(300);
   await p.click('#authHelp'); await p.waitForSelector('.modal');
-  check('sign-in screen opens Help with install steps and contact', /Put CoMSCA on your phone/.test(await p.textContent('.modal')) && (await p.$$('.modal a[href="tel:09263930728"]')).length === 1 && (await p.$$('.modal a[href="mailto:pydjian@gmail.com"]')).length === 1);
+  check('sign-in screen opens Help with install steps and contact', /Put CoMSCA on your phone/.test(await p.textContent('.modal')) && (await p.$$('.modal a[href="tel:+639263930728"]')).length === 1 && (await p.$$('.modal a[href="https://facebook.com/pydjian"]')).length === 1 && (await p.$$('.modal a[href="mailto:pydjian@gmail.com"]')).length === 1);
   await p.click('.modal .btn.primary'); await p.waitForTimeout(300);
   await p.screenshot({ path: OUT + '58-signin-links.png' });
   await q1(`update org_settings set value = 'null'::jsonb where key = 'last_backup_at' returning 1`);

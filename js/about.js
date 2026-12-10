@@ -2,7 +2,7 @@
    These open as pop-ups so they work on the sign-in screen too (no account needed). */
 import { esc, modal, icon } from './ui.js';
 
-export const DEVELOPER = { name: 'Wilfred John C. Ortinero', phone: '09263930728', email: 'pydjian@gmail.com' };
+export const DEVELOPER = { name: 'Wilfred John C. Ortinero', phone: '+639263930728', phoneShown: '+63 926 393 0728', email: 'pydjian@gmail.com', facebook: 'facebook.com/pydjian' };
 export const SCHOOL = 'Cabalinadan High School';
 
 /** The build number is the service worker's cache name (comsca-chs-v67 → 67), so it can never drift from what is installed. */
@@ -14,9 +14,12 @@ export async function appBuild() {
   } catch { return 'dev'; }
 }
 
-const contactBlock = () => `<div class="alert info" style="margin:.2rem 0">
-  <b>${esc(DEVELOPER.name)}</b>, developer of CoMSCA<br>
-  Phone / text: <a href="tel:${esc(DEVELOPER.phone)}">${esc(DEVELOPER.phone)}</a> · Email: <a href="mailto:${esc(DEVELOPER.email)}">${esc(DEVELOPER.email)}</a></div>`;
+const contactBlock = () => `<div class="contact-card">
+  <div class="contact-head"><span class="contact-ava">${icon('user', 20)}</span><div><b>${esc(DEVELOPER.name)}</b><small>Developer</small></div></div>
+  <a class="contact-row" href="tel:${esc(DEVELOPER.phone)}">${icon('phone', 18)}<span><small>Call or text</small>${esc(DEVELOPER.phoneShown)}</span></a>
+  <a class="contact-row" href="mailto:${esc(DEVELOPER.email)}">${icon('mail', 18)}<span><small>Email</small>${esc(DEVELOPER.email)}</span></a>
+  <a class="contact-row" href="https://${esc(DEVELOPER.facebook)}" target="_blank" rel="noopener noreferrer">${icon('messenger', 18)}<span><small>Messenger / Facebook</small>${esc(DEVELOPER.facebook)}</span></a>
+</div>`;
 
 export async function openPrivacy() {
   await modal({
