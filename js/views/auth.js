@@ -169,14 +169,14 @@ export function renderLogin(root, onSuccess) {
   let notice = ''; try { notice = sessionStorage.getItem('comsca.notice') || ''; sessionStorage.removeItem('comsca.notice'); } catch { /* ignore */ }
   root.innerHTML = `
     <main class="auth-wrap"><form class="card auth-card" id="loginForm" novalidate>
-      <div class="auth-brand"><img class="seal" src="icons/logo-128.png" alt="" width="72" height="72"><h1>CoMSCA</h1><small>Cabalinadan High School</small></div>
+      <div class="auth-brand"><img class="seal" src="icons/logo-128.png" alt="" width="72" height="72"><h1>CoMSCA</h1><small>Community-Managed Savings and Credit Association</small></div>
       ${notice ? `<div class="alert info" role="status">${esc(notice)}</div>` : ''}
       <label>Username<input name="username" autocomplete="username" required autocapitalize="none" spellcheck="false" autofocus></label>
       ${pwdField('pin', 'Password')}
-      <label class="check" style="margin-top:.2rem"><input type="checkbox" name="remember" ${rememberDevice() ? 'checked' : ''}> <span>Keep me signed in on this device<small class="hint" style="display:block">The two-step code is then only asked when you sign in here. Untick this on a shared computer.</small></span></label>
+      <label class="check" style="margin-top:.2rem"><input type="checkbox" name="remember" ${rememberDevice() ? 'checked' : ''}> <span>Keep me signed in on this device</span></label>
       <p class="err" id="loginErr" role="alert"></p>
       <button class="btn primary lg block" type="submit">Sign in</button>
-      <p class="hint" style="text-align:center">Forgot your password? Ask the treasurer or an administrator to reset it.<br>Repeated wrong attempts are slowed down automatically.</p>
+      <p class="hint" style="text-align:center">Forgot your password? Ask the Council to reset it.</p>
       <p class="auth-foot" id="loginConn"></p>
       <p class="auth-links"><button type="button" class="linkbtn" id="authHelp">Help</button><span aria-hidden="true"> · </span><button type="button" class="linkbtn" id="authPrivacy">Privacy notice</button></p>
     </form></main>`;
@@ -187,7 +187,7 @@ export function renderLogin(root, onSuccess) {
   bindToggles(root);
   // login uses autocomplete current-password for the toggle field
   root.querySelector('[name=pin]').setAttribute('autocomplete', 'current-password');
-  const paint = () => { const el = root.querySelector('#loginConn'); if (el) el.innerHTML = navigator.onLine ? `${icon('database', 14)}Secure online records` : `${icon('wifioff', 14)}You are offline — connect to the internet to sign in`; };
+  const paint = () => { const el = root.querySelector('#loginConn'); if (el) el.innerHTML = navigator.onLine ? '' : `${icon('wifioff', 14)}You are offline — connect to the internet to sign in`; };
   paint();
   if (!isConfigured()) err.textContent = 'This site is not connected to a database yet. Fill in js/config.js (see README).';
 

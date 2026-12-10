@@ -106,7 +106,7 @@ export async function openHelp() {
       <h4>Signing in</h4>
       <ul>
         <li>Use the username and password given to you by the treasurer. Choose <b>Keep me signed in</b> only on your own phone.</li>
-        <li><b>Forgot your password?</b> Ask the treasurer or an administrator to reset it, then change it after you sign in (<b>Account &amp; password</b>).</li>
+        <li><b>Forgot your password?</b> Ask the Council to reset it, then change it after you sign in (<b>Account &amp; password</b>).</li>
         <li><b>Two-step verification</b> adds a 6-digit code from an authenticator app. Lost your phone? An administrator can reset it so you can set it up again.</li>
         <li>For safety the app signs you out after 10 minutes without use.</li>
       </ul>
