@@ -29,106 +29,101 @@ Browser (GitHub Pages) ──HTTPS──▶ Supabase
 
 Business dates use the Philippine calendar (Asia/Manila) regardless of the device's timezone.
 
-## Set-up (about 20 minutes)
+## Set-up (about 30 minutes)
 
 ### 1. Create the Supabase project
 1. Sign up at supabase.com → **New project** (choose a region near the Philippines, e.g. Singapore). Save the database password.
 2. **Authentication → Sign In / Providers → Email**: keep *Enable email provider* on; turn **Confirm email OFF** (usernames are not real emails).
-3. **Authentication → Policies** (or *Sign In / Providers → Email*): set **minimum password length to 10**.
+3. Set the **minimum password length to 10** (same page, or Authentication → Policies).
+4. **Authentication → Multi-Factor**: keep TOTP enabled (it is by default).
 
 ### 2. Create the database
-Open **SQL Editor** and run these files from `supabase/migrations/` **in order**, one at a time: `0001_schema.sql`, `0002_core.sql`, `0003_money.sql`, `0004_reports_rls.sql`, `0005_reversals_expenses.sql`.
+Open **SQL Editor** and run every file in `supabase/migrations/`, **one at a time, in numeric order** (`0001` … `0032`). Each file is safe to read first; the first line says what it does.
 
-### 3. Deploy the user-management function
+| Files | What they add |
+|---|---|
+| 0001–0005 | Tables, double-entry ledger, audit chain, savings, loans, cycles, row-level security, reversals, expenses |
+| 0006–0013 | Flat-rate interest, interest methods, password audit, borrowing limit, cycle editing, Social Fund, early payoff |
+| 0014–0015 | Two-step verification gate; Assembly (announcements, minutes, secret ballots) |
+| 0016–0021 | Transparency alerts, push to closed apps, emergency loan, payment reminders, loan extension |
+| 0022–0028 | Officer signatures on large loans, member clean-up and merge, group-chat updates, remembered devices, receipts |
+| 0029–0030 | Security hardening (push endpoint allow-list, audit-log limits) |
+| 0031 | Optional rule: administrators and treasurers must use two-step verification |
+| 0032 | Remembers the last backup in the database so every device shows the same reminder |
+
+When you update an existing installation, run only the files you have not run yet.
+
+### 3. Deploy the Edge Functions
 Install the [Supabase CLI](https://supabase.com/docs/guides/cli), then:
 ```bash
 supabase login
-supabase link --project-ref szotpwvnrpocokebfwpw
-supabase functions deploy admin-users
+supabase link --project-ref YOUR-PROJECT-REF
+supabase functions deploy admin-users        # creates logins and resets passwords; holds the service-role key
+supabase functions deploy push-notify        # optional: phone alerts when the app is closed (see "Push" below)
 ```
-(Optional) `supabase secrets set USERNAME_DOMAIN=comsca.app` — keep it identical to `USERNAME_DOMAIN` in `js/config.js`.
+Optional: `supabase secrets set USERNAME_DOMAIN=comsca.app` (keep it identical to `USERNAME_DOMAIN` in `js/config.js`).
 
 ### 4. Choose a one-time setup code
 In the SQL Editor run (pick your own long random phrase):
 ```sql
-insert into app_setup(code) values ('chs-comsca-2027');
+insert into app_setup(code) values ('your-long-random-phrase');
 ```
-Whoever knows this code, and opens the site first, becomes the administrator. It is deleted automatically after use.
+Whoever knows this code and opens the site first becomes the administrator. It is deleted automatically after use.
 
 ### 5. Connect the front end
-Edit `js/config.js`: paste **Project URL** and the **anon / publishable key** (Project Settings → API). The anon key is meant to be public; the
-**service-role key must never go in this repo**.
+Edit `js/config.js`: paste your **Project URL** and the **anon / publishable key** (Project Settings → API). The anon key is meant to be public.
+**The service-role key must never go in this repository.**
 
 ### 6. Publish on GitHub Pages
-Push this folder to a GitHub repository → **Settings → Pages → Deploy from branch → `main` / root**. Open the site address.
+Push the folder to a GitHub repository → **Settings → Pages → Deploy from branch → `main` / root**. Open the site address.
+The app is self-contained: it loads no scripts or fonts from other websites, so it keeps working if a third-party service is down.
 
 ### 7. First run
-Open the site → the setup wizard appears → enter the setup code → create the administrator.
-Then, **immediately**:
-1. **Authentication → Sign In / Providers → turn "Allow new users to sign up" OFF** (all later logins are created by the admin).
-2. Settings → Users → add a **second administrator** (policy changes need two) and the treasurer / auditor.
-3. Supabase → Database → **Backups**: confirm daily backups (paid plans) or schedule your own `pg_dump`. Keep an off-site copy.
+Open the site, enter the setup code and create the administrator. Then, **immediately**:
+1. **Authentication → Sign In / Providers → turn "Allow new users to sign up" OFF** (every later login is created by an administrator).
+2. **Settings → Users & access**: add a **second administrator** (policy changes need two) and the treasurer and auditor.
+3. Turn on **two-step verification** for your own account (Account menu), then, in Settings → Users & access, switch on **Required two-step verification** for administrators and treasurers.
+4. **Authentication → Rate limits**: check that sign-in attempts are limited (the default is fine).
+5. **Backups.** The free plan has no automatic backups. In **Settings → Records & export** download a backup now and then at least monthly; the dashboard reminds administrators after 30 days. Keep a copy off-site.
+
+### 8. Keep a free project awake
+Free Supabase projects pause after a week of no use. `.github/workflows/keepalive.yml` pings the database once a day. After you push, open the repository's **Actions** tab, choose *Keep Supabase awake* and click **Run workflow** once to confirm it works.
+
+## Install on phones
+* **Android (Chrome):** menu ⋮ → *Install app*. For a store-style app file, see the separate Android project (a Trusted Web Activity). It must be signed with your own key, the published `assetlinks.json` must list that key's fingerprint, and Google Play currently requires apps to target Android 16 (API 36) from 31 August 2026.
+* **iPhone (Safari):** Share → *Add to Home Screen*.
+* **Computer (Chrome/Edge):** the install icon in the address bar, or *Install app* in the side menu.
 
 ## Using the app
-* **Treasurer** — Collections (meeting sheet, single entry, **expenses**, history with **Reverse**), Loans (approve → release → repay, **reverse the latest payment**), Members.
-* **Administrator** — everything above, plus Settings: policy proposals, cycles & share-out, users.
-* **Auditor** — read-only: Reports and Audit (with a one-click integrity check).
-* **Member** — My Account: balances, statement, repayment schedule, and **Request a loan**.
+* **Treasurer:** Collections (meeting sheet, entries, expenses, history with **Reverse**), Loans (approve → release → repay), Members.
+* **Administrator:** everything above, plus Settings: policy proposals, cycles and share-out, users, security.
+* **Auditor:** read-only Reports and Audit, with a one-click integrity check.
+* **Member:** My Account: balances, statement, repayment schedule, loan requests.
+* **Everyone:** the Account menu has **Help & contact** and the **Privacy notice**; the sign-in screen links to both.
 
-Closing a cycle requires: the end date reached and every loan settled. It posts closing entries, sets aside the share-out pool,
-and splits it by each member's time-weighted savings balance. Payouts are then made from Settings → Cycles.
+Also included: statements with a verification code, bulk CSV import and payroll export (Collections), risk and collection reports, a printable year-end report, loan application forms, acknowledgement receipts you can verify, the Social Fund, emergency loans (one per member per cycle, up to the limit in Settings → Policy), early payoff, loan extensions, payment reminders, transparency alerts, and Assembly (announcements, minutes, secret-ballot votes).
+
+Closing a cycle needs the end date reached and every loan settled. It posts closing entries, sets aside the share-out pool and splits it by each member's time-weighted savings balance. Payouts are then made from Settings → Cycles.
+
+### Push to closed apps (migrations 0017, 0029)
+Generate keys with `npx web-push generate-vapid-keys`, then `supabase secrets set VAPID_PUBLIC_KEY=… VAPID_PRIVATE_KEY=… VAPID_SUBJECT=mailto:you@example.com PUSH_SECRET=<long random text>` and `supabase functions deploy push-notify`. Settings → Alerts shows the remaining steps.
+
+## Privacy and security
+* The in-app **Privacy notice** (Data Privacy Act of 2012) and **Help** pages carry the developer's contact details; edit `js/about.js` if the people responsible change.
+* `SECURITY-AUDIT.md` records the security review and what was fixed. `UI-UX-AUDIT.md` records the interface review.
+* Never put the service-role key in this repository. Restrict who has staff accounts and keep downloaded backups and exports secure.
 
 ## Testing
 ```bash
 cd supabase && npm install
-npm test            # 29 database tests: money rules, RLS, immutability, tamper detection (Postgres via PGlite)
-node tests/e2e.mjs  # 32 checks; drives the real UI in Chromium against the same migrations (needs Playwright)
+node tests/run.mjs   # database tests: money rules, row-level security, immutability, tamper detection (Postgres via PGlite)
+node tests/e2e.mjs   # drives the real interface in Chromium against the same migrations (needs Playwright; about 10 minutes)
 ```
 
-## Privacy (Data Privacy Act of 2012)
-The database holds members' names, contact details and financial records. Collect only what you need, tell members why, restrict who has
-staff accounts, use strong passwords, and keep downloaded exports secure. Supabase processes data on your behalf; choose the project region deliberately.
+## Maintenance notes
+* The service worker (`sw.js`) caches the app. **Raise `CACHE` (for example `comsca-chs-v68`) every time you publish**, and add new files to its list; the app shows "A new version is ready" and its build number in Help.
+* Third-party code lives in `vendor/` (Supabase client) and `fonts/` (Inter, Lora) so nothing loads from the internet at run time. To update the client, rebuild `vendor/supabase-js.esm.js` as described in `vendor/README.txt`.
+* Reversals are blocked once a cycle is closed. A payment can only be reversed if it is the latest on that loan. The app needs an internet connection to save anything.
 
-## Known limits
-* Reversals are blocked once a cycle is closed (its books are final); correct later periods in the new cycle.
-* A payment can only be reversed if it is the most recent one on that loan.
-* The app needs an internet connection (that is the point of the online edition).
-
-## Notifications, statements and bulk import
-
-- **Bell (top bar):** a list of what needs you. Staff see the same queue as the dashboard; members see their own loan and dividend reminders. "Device alerts" shows a notice for urgent items while the app is open or installed. Phone-locked or app-closed push is **not** included: it needs a server component (a Supabase Edge Function on a schedule plus Web Push keys).
-- **Statements:** Members → a member → Statement (and My Account → Statement → Full statement). Print or save as PDF. The verification code is a checksum of the figures; it matches only if the records are unchanged.
-- **Collections → Import & export:** paste or upload a CSV (`member_no, amount, date, method, reference, social_fund`), review the preview, then post. The same tab downloads a payroll deduction list for any month.
-
-## Backups
-
-Settings → Records & export: **Download backup** writes a sealed JSON (manifest + SHA-256 checksum), **Check a backup file** proves a saved copy is complete and unaltered (offline, nothing uploaded), and four CSV exports open in Excel. Administrators get a bell reminder when this device has no backup in 30 days.
-
-## Risk analytics, two-step verification, Assembly (migrations 0014 and 0015)
-
-Run in the Supabase SQL editor, in order: `0014_mfa_gate.sql`, then `0015_assembly.sql`. Then redeploy the `admin-users` Edge Function (it gained a `reset_mfa` action).
-
-- **Reports → Risk & collections:** ageing buckets, portfolio at risk (over 30 days), collection rate by month, and a watchlist. Read-only, computed from existing loans.
-- **Two-step verification (authenticator app):** the shield button in the sidebar (or More menu on phones). Uses Supabase Auth TOTP (Authentication → Multi-Factor must have TOTP enabled; it is by default). Migration 0014 makes the *database* refuse a password-only session for any account that has a verified authenticator, so it cannot be bypassed from the browser. Lost phone: another administrator uses Settings → Users → **Reset 2-step**. If the only administrator is locked out: Supabase dashboard → Authentication → Users → the user → remove the factor (or `delete from auth.mfa_factors where user_id = '<id>';`).
-- **Idle sign-out:** unchanged at 10 minutes, now also checked when a phone wakes or a tab returns (timers pause while a device sleeps).
-- **Assembly:** announcements, meeting minutes (draft → final, final is locked) and secret-ballot votes (one ballot per active member, changeable until closed; results hidden until the vote closes; the audit log records that someone voted, never what).
-
-## Loan application form
-
-Members can print a loan application form from **Portal → Overview → Print application form** (uses the estimator's amount and term) or from a pending/approved loan card. Officers get it from **Members → member → Loan form** and from a loan's drawer. It is pre-filled with the member's details, savings, loan balance, maximum loanable and repayment estimate, with an applicant certification, a "For council use" section, and signature lines for the **Chairman, Record-keeper and Treasurer**. Signatory names are optional and remembered on that device only. Use **Print / save as PDF**.
-
-## Transparency alerts (migration 0016)
-
-Run `supabase/migrations/0016_transparency.sql` in the Supabase SQL editor (after 0015). Then, as an administrator, open **Settings → Transparency alerts** and switch it on. Every signed-in member then sees each posted contribution, loan payment and released loan (member name, amount, time) in the bell, and gets a device notice if they turned on **Device alerts** on that device. Members cannot read other people's records directly; they only get this narrow feed from `rpc_transparency_feed`. Reversed transactions, withdrawals and social-fund entries are not announced. Alerts arrive while the app is open or installed and running; waking a fully closed app needs a server-side push service, which this app does not have. Changing the switch is audited.
-
-## Push to closed apps (migration 0017) and the year-end report
-
-**Push.** Run `supabase/migrations/0017_push.sql` after 0016. Then set up the sender once (the same steps are in Settings → Transparency alerts → "How to set it up"): generate VAPID keys with `npx web-push generate-vapid-keys`; `supabase secrets set VAPID_PUBLIC_KEY=… VAPID_PRIVATE_KEY=… VAPID_SUBJECT=mailto:you@example.com PUSH_SECRET=<long random text>`; `supabase functions deploy push-notify --no-verify-jwt`; add a Supabase Cron job (every minute, type "Supabase Edge Function", `push-notify`, header `x-push-secret` = PUSH_SECRET); paste the public key in Settings. Members then turn on **Device alerts** once from the bell. The private key and the service-role key never reach the browser or the database. Test the queue logic with `node tests/push.mjs` (from `supabase/`).
-
-**Year-end report.** Reports → **Year-end report** opens a printable annual report for the selected cycle (or the latest closed one): highlights, income and expenses, savings and loans, share-out with each member's dividend, Social Fund, a books-integrity statement, and signature lines for the Treasurer, Record-keeper and Chairman.
-
-## Emergency loan (migration 0018)
-
-Run `supabase/migrations/0018_emergency_loan.sql` after 0017. Every member may take **one emergency loan per cycle**, up to the **Emergency loan limit** set in **Settings → Policy** (default ₱30,000; enter 0 to switch it off). It may be more than the member's usual ×-savings limit but never more than the emergency limit. It is otherwise an ordinary loan (council approval, release, schedule, interest). A rejected request does not use up the privilege. Changing the limit goes through the normal two-administrator policy approval. Members tick "This is an emergency" when requesting; officers get the same option on **New loan request**; the printed application form shows Regular / Emergency.
-
-Approving an emergency loan skips the "member's savings no longer cover this loan" check (migration `0019_emergency_approval.sql`, run after 0018). It is held to the emergency limit that applied when it was requested instead. Regular loans are checked as before.
+## Licence
+MIT; see `LICENSE`. © 2026 Wilfred John C. Ortinero.

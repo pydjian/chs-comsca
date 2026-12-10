@@ -870,6 +870,44 @@ console.log('\nAcknowledgement receipts');
   check('issued receipts are in the audit trail', au2.n >= 2, JSON.stringify(au2));
 }
 
+console.log('\nDistribution polish: self-contained, privacy notice, help, backup reminder');
+{
+  await p.setViewportSize({ width: 1360, height: 860 });
+  const outside = []; const onReq = r => { const u = new URL(r.url()); if (!['localhost', 'mock.local'].includes(u.hostname) && u.protocol.startsWith('http')) outside.push(u.hostname); };
+  p.on('request', onReq);
+  await p.evaluate(() => { sessionStorage.clear(); localStorage.removeItem('comsca.auth'); }); await p.goto(BASE + 'index.html'); await p.waitForSelector('#loginForm');
+  await p.click('#authPrivacy'); await p.waitForSelector('.modal');
+  const pv = await p.textContent('.modal');
+  check('sign-in screen opens the privacy notice with the developer contact', /Privacy notice/.test(pv) && /Wilfred John C\. Ortinero/.test(pv) && /09263930728/.test(pv) && /pydjian@gmail\.com/.test(pv) && /Republic Act 10173/.test(pv));
+  await p.click('.modal .btn.primary'); await p.waitForTimeout(300);
+  await p.click('#authHelp'); await p.waitForSelector('.modal');
+  check('sign-in screen opens Help with install steps and contact', /Put CoMSCA on your phone/.test(await p.textContent('.modal')) && (await p.$$('.modal a[href="tel:09263930728"]')).length === 1 && (await p.$$('.modal a[href="mailto:pydjian@gmail.com"]')).length === 1);
+  await p.click('.modal .btn.primary'); await p.waitForTimeout(300);
+  await p.screenshot({ path: OUT + '58-signin-links.png' });
+  await q1(`update org_settings set value = 'null'::jsonb where key = 'last_backup_at' returning 1`);
+  await login('admin', PW); await p.evaluate(() => localStorage.removeItem('comsca.backup.last.v1')); await go('dashboard'); await p.waitForSelector('#queueCard li');
+  check('fonts are served by the app itself', await p.evaluate(async () => { await document.fonts.ready; return document.fonts.check('16px Inter') && document.fonts.check('600 16px Lora'); }));
+  check('no request leaves the app except to the database', outside.length === 0, [...new Set(outside)].join());
+  check('dashboard reminds an administrator to back up when none was ever made', /Back up your records/.test(await p.textContent('#queueCard')));
+  await q1(`update org_settings set value = to_jsonb(to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')) where key = 'last_backup_at' returning 1`);
+  await go('dashboard'); await p.waitForSelector('#queueCard li').catch(() => {}); await p.waitForTimeout(500);
+  check('a recent backup recorded in the database clears the reminder on any device', !/Back up your records/.test(await p.textContent('#queueCard')));
+  await p.click('#meBtn'); await p.click('#helpMenu'); await p.waitForSelector('.modal');
+  check('Account menu has Help & contact showing the build', /Version: build/.test(await p.textContent('.modal')));
+  await p.screenshot({ path: OUT + '59-help.png' });
+  await p.click('.modal .btn.primary'); await p.waitForTimeout(300);
+  await p.click('#meBtn'); await p.click('#privacyMenu'); await p.waitForSelector('.modal');
+  check('Account menu has the Privacy notice', /What we keep/.test(await p.textContent('.modal')));
+  await p.click('.modal .btn.primary'); await p.waitForTimeout(300);
+  p.off('request', onReq);
+  const p2 = await ctx.newPage();
+  await p2.goto(BASE + 'index.html');
+  const lib = await p2.evaluate(async () => { try { const m = await import('/vendor/supabase-js.esm.js'); const c = m.createClient('http://x.local', 'k'); return typeof m.createClient + ':' + typeof c.auth.signInWithPassword + ':' + typeof c.rpc; } catch (e) { return 'ERR ' + e.message; } });
+  check('the bundled Supabase client loads from the app and works', lib === 'function:function:function', lib);
+  await p2.close();
+  await q1(`update org_settings set value = 'null'::jsonb where key = 'last_backup_at' returning 1`);
+}
+
 console.log('\nRequired two-step verification for officers');
 {
   const adminId = (await q1(`select u.id from auth.users u join public.profiles p on p.id=u.id where p.username='admin'`)).id;

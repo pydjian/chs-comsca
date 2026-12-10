@@ -1,8 +1,7 @@
 /* Service worker: caches the app shell (HTML/CSS/JS) so it loads fast. It never touches data — all records come live from Supabase
    (cross-origin requests are ignored below). */
 
-const CACHE = 'comsca-chs-v67';
-const FONTS = 'comsca-fonts-v1';
+const CACHE = 'comsca-chs-v68';
 const PRECACHE = [
   './',
   './index.html',
@@ -10,6 +9,16 @@ const PRECACHE = [
   './css/app.css',
   './css/premium.css',
   './css/dark.css',
+  './css/fonts.css',
+  './vendor/supabase-js.esm.js',
+  './fonts/inter-latin-400-normal.woff2',
+  './fonts/inter-latin-500-normal.woff2',
+  './fonts/inter-latin-600-normal.woff2',
+  './fonts/inter-latin-700-normal.woff2',
+  './fonts/inter-latin-800-normal.woff2',
+  './fonts/lora-latin-500-normal.woff2',
+  './fonts/lora-latin-600-normal.woff2',
+  './fonts/lora-latin-700-normal.woff2',
   './js/fx.js',
   './js/pwa.js',
   './js/crypto.js',
@@ -18,6 +27,7 @@ const PRECACHE = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './js/notify.js',
+  './js/about.js',
   './js/statement.js',
   './js/loanform.js',
   './js/loanchange.js',
@@ -73,7 +83,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== FONTS).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -82,15 +92,6 @@ self.addEventListener('fetch', event => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
-    // Web fonts: serve from cache instantly, refresh in the background, so the brand type also works offline.
-    event.respondWith(caches.open(FONTS).then(async c => {
-      const hit = await c.match(request);
-      const net = fetch(request).then(r => { if (r.ok || r.type === 'opaque') c.put(request, r.clone()); return r; }).catch(() => hit);
-      return hit || net;
-    }));
-    return;
-  }
   if (url.origin !== self.location.origin) return;     // Supabase and everything else: never touched
 
   event.respondWith(

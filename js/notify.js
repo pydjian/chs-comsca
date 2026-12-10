@@ -13,7 +13,7 @@ import { activeCycle, memberStatement } from './domain.js';
 import { attentionFacts, nextInstalment, loanOverdue } from './queries.js';
 import { buildQueue } from './views/dashboard.js';
 import { money, fmtDate } from './ui.js';
-import { backupAgeDays, STALE_DAYS } from './backup.js';
+import { backupAgeAny, STALE_DAYS } from './backup.js';
 
 const SEEN_KEY = 'comsca.notify.seen.v1', ALERT_KEY = 'comsca.notify.alerts.v1', SENT_KEY = 'comsca.notify.sent.v1', TX_KEY = 'comsca.notify.tx.v1';
 const store = {
@@ -79,8 +79,8 @@ async function loadOwnNotifications(user) {
     return items;
   }
   const [cycle, f] = await Promise.all([activeCycle(), attentionFacts(user.id)]);
-  const age = backupAgeDays(), items = [];
-  if (can('user.manage') && (age === null || age > STALE_DAYS)) items.push({ tone: 'warn', ic: 'database', title: 'Back up your records', text: age === null ? 'No backup has been made on this device yet.' : `Last backup on this device was ${age} days ago.`, href: '#/settings?tab=data', id: 's:backup' });
+  const age = await backupAgeAny(), items = [];
+  if (can('user.manage') && (age === null || age > STALE_DAYS)) items.push({ tone: 'warn', ic: 'database', title: 'Back up your records', text: age === null ? 'No backup has been made yet.' : `The last backup was ${age} days ago.`, href: '#/settings?tab=data', id: 's:backup' });
   const mfa = await mfaStatus();
   if (mfa.available && !mfa.enabled) items.push({ tone: 'info', ic: 'shield', title: 'Turn on two-step verification', text: 'Protect this account with a code from your phone. Use the shield button at the bottom of the menu.', href: '', id: 's:mfa' });
   return [...items, ...buildQueue({ user, cycle, f, integrity: null }).map(i => ({ tone: i.tone, ic: i.ic, title: i.t, text: i.s, href: i.href, id: `s:${slug(i.t.replace(/\d[\d,.]*/g, '#'))}` }))];

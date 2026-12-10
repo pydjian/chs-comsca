@@ -1,5 +1,6 @@
 /* First-run setup wizard and sign-in screen. */
 
+import { openHelp, openPrivacy } from '../about.js';
 import { esc, toast, icon, moneyField, parsePesos, centsToInput, alertBox, codeField, wireCodeField } from '../ui.js';
 import { completeMfaLogin, completeEnrollLogin, mfaEnroll, mfaCancelEnroll, login, logout, bootstrapAdmin } from '../auth.js';
 import { toStoredPolicy, DEFAULT_POLICY } from '../domain.js';
@@ -177,8 +178,11 @@ export function renderLogin(root, onSuccess) {
       <button class="btn primary lg block" type="submit">Sign in</button>
       <p class="hint" style="text-align:center">Forgot your password? Ask the treasurer or an administrator to reset it.<br>Repeated wrong attempts are slowed down automatically.</p>
       <p class="auth-foot" id="loginConn"></p>
+      <p class="auth-links"><button type="button" class="linkbtn" id="authHelp">Help</button><span aria-hidden="true"> · </span><button type="button" class="linkbtn" id="authPrivacy">Privacy notice</button></p>
     </form></div>`;
   const form = root.querySelector('#loginForm');
+  form.querySelector('#authHelp').addEventListener('click', () => openHelp());
+  form.querySelector('#authPrivacy').addEventListener('click', () => openPrivacy());
   const err = form.querySelector('#loginErr');
   bindToggles(root);
   // login uses autocomplete current-password for the toggle field

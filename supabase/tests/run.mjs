@@ -814,6 +814,15 @@ await test('switching the rule off releases staff without two-step', async () =>
 });
 await aal('');
 
+console.log('\nBackup record');
+await test('an administrator records a backup; others cannot; every signed-in role can read when it was', async () => {
+  await rpc(A1, 'rpc_record_backup');
+  const v = (await as(T, `select value from public.org_settings where key = 'last_backup_at'`)).rows[0]?.value;
+  eq(typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v), true);
+  await rejects(rpc(T, 'rpc_record_backup'), /./);
+  await rejects(rpc(MU, 'rpc_record_backup'), /./);
+});
+
 console.log('\nGroup-chat updates');
 await test('officers can log a shared update; others cannot; text is kept in the audit trail', async () => {
   await rpc(T, 'rpc_log_share', 'collections', 'Collection update: 3 of 4 members paid.', '{"names":false}');

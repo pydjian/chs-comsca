@@ -33,4 +33,14 @@ export async function verifyBackup(text) {
 /* "Last backup on this device", used for a gentle reminder. Other devices keep their own record. */
 export function recordBackup(now = new Date()) { try { localStorage.setItem(KEY, now.toISOString()); } catch { /* ignore */ } }
 export function lastBackup() { try { return localStorage.getItem(KEY); } catch { return null; } }
+/** The newest backup anyone made (recorded in the database), so every device and every administrator sees the same reminder. */
+export async function sharedBackupAt() {
+  try { const { selectAll } = await import('./supa.js'); const v = (await selectAll('org_settings')).find(r => r.key === 'last_backup_at')?.value; return typeof v === 'string' ? v : null; }
+  catch { return null; }
+}
+/** Days since the newest backup, looking at this device and the database; null when none is known. */
+export async function backupAgeAny(now = new Date()) {
+  const times = [lastBackup(), await sharedBackupAt()].filter(Boolean).map(t => new Date(t).getTime()).filter(Number.isFinite);
+  return times.length ? Math.max(0, Math.floor((now - Math.max(...times)) / 86400000)) : null;
+}
 export function backupAgeDays(now = new Date()) { const l = lastBackup(); return l ? Math.floor((now - new Date(l)) / 86400000) : null; }
