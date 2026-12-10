@@ -15,7 +15,7 @@ export async function appBuild() {
 }
 
 const contactBlock = () => `<div class="contact-card">
-  <div class="contact-head"><span class="contact-ava">${icon('user', 20)}</span><div><b>${esc(DEVELOPER.name)}</b><small>Developer</small></div></div>
+  <div class="contact-head"><img class="contact-photo" src="img/developer.jpg" width="56" height="56" alt="Photo of ${esc(DEVELOPER.name)}" decoding="async"><div><b>${esc(DEVELOPER.name)}</b><small>Developer</small></div></div>
   <a class="contact-row" href="tel:${esc(DEVELOPER.phone)}">${icon('phone', 18)}<span><small>Call or text</small>${esc(DEVELOPER.phoneShown)}</span></a>
   <a class="contact-row" href="mailto:${esc(DEVELOPER.email)}">${icon('mail', 18)}<span><small>Email</small>${esc(DEVELOPER.email)}</span></a>
   <a class="contact-row" href="https://${esc(DEVELOPER.facebook)}" target="_blank" rel="noopener noreferrer">${icon('messenger', 18)}<span><small>Messenger / Facebook</small>${esc(DEVELOPER.facebook)}</span></a>
