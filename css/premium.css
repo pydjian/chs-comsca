@@ -735,3 +735,5 @@ details.roles-card[open]>summary::after{content:"Hide"}
 .contact-row{display:flex;align-items:center;gap:.8rem;padding:.55rem .65rem;border-radius:10px;color:inherit;text-decoration:none;font-weight:600;word-break:break-word;min-height:44px}
 .contact-row svg{flex:none;color:var(--brand,#0b5d46)}
 .contact-row:hover,.contact-row:focus-visible{background:rgba(11,93,70,.08)}
+.contact-photo{width:3.5rem;height:3.5rem;border-radius:50%;object-fit:cover;flex:none;border:2px solid var(--gold,#c9a227);box-shadow:0 2px 8px rgba(0,0,0,.18);background:#dfe6e3}
+.contact-head{gap:.9rem}
