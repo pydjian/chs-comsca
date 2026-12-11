@@ -32,6 +32,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - run: node scripts/check-cache-bump.mjs origin/${{ github.base_ref }}
+      - run: node scripts/check-version.mjs
 
   interface:
     name: Interface in a real browser (about 12 minutes)

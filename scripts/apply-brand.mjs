@@ -8,6 +8,8 @@ import { resolve, dirname } from 'node:path';
 const root = resolve(dirname(new URL(import.meta.url).pathname), '..');
 const { BRAND: B } = await import(pathToFileURL(resolve(root, 'js/config.js')).href);
 if (!B || !B.orgName) { console.error('js/config.js has no BRAND block.'); process.exit(1); }
+const cfgSrc = readFileSync(resolve(root, 'js/config.js'), 'utf8');
+if (/szotpwvnrpocokebfwpw/.test(cfgSrc) && !/Cabalinadan/.test(B.orgName)) console.warn('WARNING: js/config.js still points to the original developer\'s Supabase project. Put THIS school\'s SUPABASE_URL and SUPABASE_ANON_KEY there.');
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const title = `${B.appName} · ${B.orgName}`;
 const desc = `Savings, loans and collections for the ${B.defaultAssociationName}.`;

@@ -893,7 +893,7 @@ console.log('\nDistribution polish: self-contained, privacy notice, help, backup
   await go('dashboard'); await p.waitForSelector('#queueCard li').catch(() => {}); await p.waitForTimeout(500);
   check('a recent backup recorded in the database clears the reminder on any device', !/Back up your records/.test(await p.textContent('#queueCard')));
   await p.click('#meBtn'); await p.click('#helpMenu'); await p.waitForSelector('.modal');
-  check('Account menu has Help & contact showing the build', /Version: build/.test(await p.textContent('.modal')));
+  check('Account menu has Help & contact showing the build', /Version [\d.]+ · build/.test(await p.textContent('.modal')));
   await p.screenshot({ path: OUT + '59-help.png' });
   await p.click('.modal .btn.primary'); await p.waitForTimeout(300);
   await p.click('#meBtn'); await p.click('#privacyMenu'); await p.waitForSelector('.modal');

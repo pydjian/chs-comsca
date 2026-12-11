@@ -1,6 +1,7 @@
 /* About CoMSCA: version, who to contact, the privacy notice and the Help page.
    These open as pop-ups so they work on the sign-in screen too (no account needed). */
 import { BRAND } from './brand.js';
+import { VERSION, DB_VERSION } from './version.js';
 import { esc, modal, icon, printPage } from './ui.js';
 
 export const DEVELOPER = { name: 'Wilfred John C. Ortinero', phone: '+639263930728', phoneShown: '+63 926 393 0728', email: 'pydjian@gmail.com', facebook: 'facebook.com/pydjian' };
@@ -122,7 +123,7 @@ export async function openHelp() {
       <h4>Need a person?</h4>
       <p>For your savings or loans, ask your treasurer. For app problems or privacy questions, contact the developer:</p>
       ${contactBlock()}
-      <p class="hint">Version: build ${esc(build)}. Please mention this when you report a problem.</p>
+      <p class="hint">Version ${esc(VERSION)} · build ${esc(build)} · database ${esc(DB_VERSION)}. Please mention this when you report a problem.</p>
     </div>`,
     actions: [{ label: 'Close', kind: 'primary', value: true }],
   });
