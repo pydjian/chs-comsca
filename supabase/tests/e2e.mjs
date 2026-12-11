@@ -1044,6 +1044,19 @@ console.log('\nNames typed by officers are shown as text, never as page code');
   errs.length = mark;   // the trapped image is expected to complain about its address
 }
 console.log('\nBrowser console errors:', JSON.stringify(errs.filter(e => !/favicon|Failed to load resource/.test(e))));
+
+/* ---- Collections sheet: savings typed as shares ---- */
+await p.setViewportSize({ width: 1280, height: 900 }); await go('collections'); await p.waitForSelector('#sheetRows input.amt-in');
+check('sheet defaults to entering savings as shares', await p.evaluate(() => document.querySelector('input[name=sMode]:checked')?.value === 'shares' && !!document.querySelector('#sheetRows input.sh-in')));
+await p.fill('#sheetRows input.sh-in', '3'); await p.waitForTimeout(80);
+check('shares are shown as a peso amount (3 shares = ₱300.00)', /=\s*₱300\.00/.test(await p.textContent('#sheetRows .sh-amt')) && /₱300\.00/.test(await p.textContent('#barSav')));
+await p.fill('#sheetRows input.sh-in', '100000'); await p.press('#sheetRows input.sh-in', 'Tab'); await p.waitForTimeout(120);
+check('shares above the maximum contribution are refused', /Maximum is/.test(await p.textContent('#sheetRows [data-err]')) && await p.isDisabled('#barPost'));
+await p.fill('#sheetRows input.sh-in', ''); await p.press('#sheetRows input.sh-in', 'Tab');
+await p.evaluate(() => document.querySelector('input[name=sMode][value=amount]').click()); await p.waitForTimeout(120);
+check('switching to Amount shows the peso box', !!(await p.$('#sheetRows input.amt-in[data-money]')));
+await p.evaluate(() => document.querySelector('input[name=sMode][value=shares]').click()); await p.waitForTimeout(120);
+
 check('no console errors', errs.filter(e => !/favicon|Failed to load resource/.test(e)).length === 0, errs.filter(e => !/favicon|Failed to load resource/.test(e)).slice(0, 3).join(' | ').slice(0, 400));
 console.log(`\n${pass} passed, ${fail} failed. Screenshots in ${OUT}`);
 await browser.close(); server.close(); process.exit(fail ? 1 : 0);
