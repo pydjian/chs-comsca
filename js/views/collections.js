@@ -18,9 +18,11 @@ import { memberSummaries, blankSummary } from '../queries.js';
 import { openShareUpdate } from '../shareupdate.js';
 
 const DRAFT_KEY = 'comsca.sheet.draft.v1';
+const MODE_KEY = 'comsca.sheet.mode.v1';
+const loadMode = () => { try { return localStorage.getItem(MODE_KEY) === 'amount' ? 'amount' : 'shares'; } catch { return 'shares'; } };
 const state = {
   tab: 'sheet',
-  sheet: { date: today(), amounts: new Map(), social: new Map(), q: '', loaded: false },
+  sheet: { date: today(), amounts: new Map(), social: new Map(), q: '', loaded: false, mode: loadMode() },
   hist: { q: '', type: 'all', method: 'all', from: '', to: '', page: 1 },
 };
 
@@ -98,19 +100,26 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, social, 
   const socialOn = () => new Set(social.filter(r => r.date === S.date).map(r => r.memberId));
   let socAlready = socialOn();
   const socDefault = policy.socialFundAmount > 0 ? centsToInput(policy.socialFundAmount) : '';   // pre-filled for everyone; clear it for absentees
+  const sv = policy.shareValue > 0 ? policy.shareValue : 0;
+  const byShares = () => sv > 0 && S.mode === 'shares';          // savings typed as a number of shares; the amount is shares × share value
+  const maxShares = sv ? +(policy.maxContribution / sv).toFixed(2) : 0;
+  const nShares = c => +(c / sv).toFixed(2);
+  const sharesText = raw => { const c = raw ? parsePesos(raw) : null; return c == null ? (raw || '') : String(nShares(c)); };
+  const shareLabel = n => `${n} share${n === 1 ? '' : 's'}`;
   const unit = [...new Set([policy.minContribution, policy.shareValue])].filter(v => v >= policy.minContribution && v <= policy.maxContribution);
 
   pane.innerHTML = `
     <div class="card">
       <div class="toolbar sheet-tools">
         <label style="min-width:170px">Meeting date<input type="date" id="sDate" value="${esc(S.date)}" max="${today()}"></label>
+        ${sv ? `<div class="field"><span>Enter savings as</span>${segmented('sMode', [{ value: 'shares', label: 'Shares' }, { value: 'amount', label: 'Amount (₱)' }], S.mode)}</div>` : ''}
         <div class="field"><span>Fill all blank rows with</span><div class="chips" id="fillChips">
-          ${unit.map(v => `<button type="button" class="chip" data-fill="${v}">${money(v)}</button>`).join('')}
+          ${unit.map(v => `<button type="button" class="chip" data-fill="${v}">${byShares() && v % sv === 0 ? `${shareLabel(v / sv)} · ${money(v)}` : money(v)}</button>`).join('')}
           <button type="button" class="chip" data-clear>Clear all</button>
           ${socDefault ? `<button type="button" class="chip" data-soc-none>No Social Fund today</button><button type="button" class="chip" data-soc-all>Social Fund ${money(policy.socialFundAmount)} for all</button>` : ''}</div></div>
         <div class="search" style="margin-left:auto">${icon('search', 16)}<input type="search" id="sQ" placeholder="Find a member…" value="${esc(S.q)}" aria-label="Find a member"></div>
       </div>
-      <p class="hint" style="margin-top:.7rem">${icon('banknote', 14)} Cash only. For GCash, Maya or bank payments use <b>Single entry</b>, which captures the reference number. Leave a row blank if the member did not pay.${socDefault ? ` The Social Fund column starts at ${money(policy.socialFundAmount)} for everyone; clear it for members who were absent.` : ''}</p>
+      <p class="hint" style="margin-top:.7rem">${icon('banknote', 14)} Cash only. For GCash, Maya or bank payments use <b>Single entry</b>, which captures the reference number. Leave a row blank if the member did not pay.${byShares() ? ` Type the <b>number of shares</b>; the savings amount (1 share = ${money(sv)}) appears under it. Most a member can buy per meeting: ${shareLabel(maxShares)} (${money(policy.maxContribution)}).` : ''}${socDefault ? ` The Social Fund column starts at ${money(policy.socialFundAmount)} for everyone; clear it for members who were absent.` : ''}</p>
     </div>
     <div class="card flush"><div id="sheetRows"></div></div>
     <div class="sheet-bar" id="bar" role="region" aria-label="Collection total">
@@ -135,7 +144,7 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, social, 
     if (raw && !dup) {
       if (cents == null || cents <= 0) error = 'Not a valid amount';
       else if (cents < policy.minContribution) error = `Minimum is ${money(policy.minContribution)}`;
-      else if (cents > policy.maxContribution) error = `Maximum is ${money(policy.maxContribution)}`;
+      else if (cents > policy.maxContribution) error = byShares() ? `Maximum is ${shareLabel(maxShares)} (${money(policy.maxContribution)})` : `Maximum is ${money(policy.maxContribution)}`;
     }
     const socRaw = S.social.has(m.id) ? S.social.get(m.id) : socDefault;
     const socDup = socAlready.has(m.id);
@@ -148,7 +157,7 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, social, 
     const q = S.q.trim().toLowerCase();
     const list = members.filter(m => !q || m.name.toLowerCase().includes(q) || m.memberNo.toLowerCase().includes(q));
     rowsEl.innerHTML = list.length ? `<div class="tbl-wrap" style="max-height:none"><table class="rtable">
-      <thead><tr><th>Member</th><th class="num hide-m">Savings now</th><th class="hide-m">Last paid</th><th class="num">Savings (₱)</th><th class="num">Social Fund (₱)</th></tr></thead>
+      <thead><tr><th>Member</th><th class="num hide-m">Savings now</th><th class="hide-m">Last paid</th><th class="num">${byShares() ? 'Shares bought' : 'Savings (₱)'}</th><th class="num">Social Fund (₱)</th></tr></thead>
       <tbody>${list.map(m => {
         const r = rowState(m); const s = sum(m.id);
         return `<tr data-id="${m.id}" class="${r.dup && r.socDup ? 'skipped' : ''}">
@@ -156,6 +165,9 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, social, 
           <td class="num hide-m">${money(s.balance)}</td>
           <td class="hide-m">${s.lastDate ? fmtDate(s.lastDate) : '—'}</td>
           <td class="num" data-label="Savings (₱)">${r.dup ? `<span class="badge ok">${icon('check', 12)}Already recorded for this date</span>`
+            : byShares() ? `<span class="affix end" style="display:inline-block;width:130px"><input class="amt-in sh-in" inputmode="decimal" autocomplete="off" aria-label="Shares for ${esc(m.name)}" value="${esc(sharesText(r.raw))}" placeholder="0" ${r.error ? 'aria-invalid="true"' : ''}><span>sh</span></span>
+            <div class="sh-amt" aria-live="polite">${r.cents > 0 && !r.error ? '= ' + money(r.cents) : ''}</div>
+            <div class="err" style="min-height:0;font-size:.74rem" data-err>${esc(r.error)}</div>`
             : `<span class="affix" style="display:inline-block;width:150px"><span>₱</span><input class="amt-in" data-money inputmode="decimal" aria-label="Amount for ${esc(m.name)}" value="${esc(r.raw)}" placeholder="0.00" ${r.error ? 'aria-invalid="true"' : ''}></span>
             <div class="err" style="min-height:0;font-size:.74rem" data-err>${esc(r.error)}</div>`}</td>
           <td class="num" data-label="Social Fund (₱)">${r.socDup ? `<span class="badge ok">${icon('check', 12)}Recorded</span>`
@@ -164,9 +176,16 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, social, 
       }).join('')}</tbody></table></div>` : emptyState('No member matches your search.', { ic: 'search' });
     rowsEl.querySelectorAll('input.amt-in').forEach(inp => {
       const id = inp.closest('tr').dataset.id;
-      inp.addEventListener('input', () => { S.amounts.set(id, inp.value.trim()); saveDraft(); paintTotals(); });
+      const sh = inp.classList.contains('sh-in');
+      // Shares mode keeps the same stored value (pesos) as amount mode: shares × share value, so posting, drafts and checks are unchanged.
+      const toRaw = v => { const t = v.trim(); if (!t) return ''; return /^\d+(\.\d{1,2})?$/.test(t) ? centsToInput(Math.round(Number(t) * sv)) : '0'; };
+      inp.addEventListener('input', () => {
+        S.amounts.set(id, sh ? toRaw(inp.value) : inp.value.trim());
+        if (sh) { const c = parsePesos(S.amounts.get(id) || ''); const out = inp.closest('td').querySelector('.sh-amt'); if (out) out.textContent = c > 0 ? '= ' + money(c) : ''; }
+        saveDraft(); paintTotals();
+      });
       inp.addEventListener('change', () => {
-        const c = parsePesos(inp.value); if (c != null) { S.amounts.set(id, centsToInput(c)); inp.value = centsToInput(c); }
+        if (!sh) { const c = parsePesos(inp.value); if (c != null) { S.amounts.set(id, centsToInput(c)); inp.value = centsToInput(c); } }
         paintRows(); paintTotals();
       });
       // Enter moves to the next row — fast data entry at the meeting.
@@ -214,6 +233,10 @@ function paintSheet(pane, { user, policy, cycle, members, sum, savings, social, 
     if (!e.target.value) return;
     S.date = e.target.value; already = recordedOn(); socAlready = socialOn(); saveDraft(); paintRows(); paintTotals();
   });
+  pane.querySelectorAll('input[name=sMode]').forEach(r => r.addEventListener('change', () => {
+    S.mode = r.value; try { localStorage.setItem(MODE_KEY, S.mode); } catch { /* optional */ }
+    paintSheet(pane, { user, policy, cycle, members, sum, savings, social, ctx, mount });
+  }));
   pane.querySelector('#sQ').addEventListener('input', debounce(e => { S.q = e.target.value; paintRows(); }));
   pane.querySelectorAll('[data-fill]').forEach(b => b.addEventListener('click', () => {
     for (const m of members) if (!already.has(m.id) && !S.amounts.get(m.id)) S.amounts.set(m.id, centsToInput(Number(b.dataset.fill)));

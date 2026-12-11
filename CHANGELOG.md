@@ -2,6 +2,10 @@
 
 Each release has a version number and tells you **which migrations to run** and **which Edge Functions to redeploy**. Run only the migrations you have not run yet, in order. Take a backup first (`docs/BACKUP-AND-RESTORE.md`). The app shows its version in **Help**.
 
+## 2.1.0 — 2026-12-11
+Database: no change (still 0032). Edge Functions: no change.
+- New: on the Collections sheet, savings can be entered as a **number of shares**; the peso amount (shares × share value) shows under the box and is what is posted. The most shares per member per meeting follows the maximum contribution. A Shares / Amount switch keeps the old peso entry. Social Fund stays in pesos.
+
 ## 2.0.0 — 2026-12-11
 Database: run **0031**, **0032** (if you are on 0030). Edge Functions: no change.
 - New: one `BRAND` block in `js/config.js` holds the school's names; `node scripts/apply-brand.mjs` updates the page title, link preview and install name.
