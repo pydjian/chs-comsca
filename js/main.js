@@ -1,5 +1,6 @@
 /* Application shell: bootstrap, role-aware router, navigation, connectivity, auto-lock. */
 
+import { BRAND } from './brand.js';
 import { installState, manualSteps, promptInstall, onInstallChange, nudgeAllowed, snoozeNudge } from './pwa.js';
 import * as notify from './notify.js';
 import { enhance } from './fx.js';
@@ -207,7 +208,7 @@ function buildShell() {
     <a class="skip" href="#view">Skip to content</a>
     <div class="shell">
       <aside class="sidebar" aria-label="Primary">
-        <div class="brand"><img class="mark" src="icons/logo-128.png" alt="" width="40" height="40"><div class="brand-text"><b>CoMSCA</b><span>Cabalinadan High School</span></div></div>
+        <div class="brand"><img class="mark" src="icons/logo-128.png" alt="" width="40" height="40"><div class="brand-text"><b>${esc(BRAND.appName)}</b><span>${esc(BRAND.orgName)}</span></div></div>
         <nav id="nav" aria-label="Main"></nav>
         <button type="button" class="navlink install" id="installBtn" hidden title="Install CoMSCA as an app">${icon('download', 19)}<span>Install app</span></button>
         <div class="me">
@@ -232,7 +233,7 @@ function buildShell() {
       <div class="main-col">
         <header class="topbar">
           <button type="button" class="sb-toggle" id="sbToggle" aria-controls="nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar ( [ )">${icon('panel', 20)}</button>
-          <div class="brand-m"><img class="mark" src="icons/logo-128.png" alt="" width="30" height="30"><div class="bm-t"><span>CoMSCA</span><small id="brandCycle"></small></div></div>
+          <div class="brand-m"><img class="mark" src="icons/logo-128.png" alt="" width="30" height="30"><div class="bm-t"><span>${esc(BRAND.appName)}</span><small id="brandCycle"></small></div></div>
           <div class="spacer"></div>
           <button type="button" class="icon-btn bell" id="bellBtn" aria-label="Notifications" title="Notifications">${icon('bell', 20)}<span class="bell-dot" id="bellDot" hidden></span></button>
           <button type="button" class="pill install-pill" id="installPill" hidden>${icon('download', 14)}<span class="ip-t">Install app</span></button>
@@ -431,7 +432,7 @@ async function route() {
   const holder = h('<div class="pg"></div>');
   holder.innerHTML = skeleton();
   view.replaceChildren(holder);
-  document.title = `${def.label} · CoMSCA`;
+  document.title = `${def.label} · ${BRAND.appName}`;
 
   const ctx = { navigate, params, user, refreshShell, reload: () => route() };
   try {
@@ -470,12 +471,12 @@ async function boot() {
     return;
   }
   if (!(await isSetupComplete())) {
-    document.title = 'Set up · CoMSCA';
+    document.title = `Set up · ${BRAND.appName}`;
     renderSetup(app, () => boot());
     return;
   }
   if (!(await restoreSession())) {
-    document.title = 'Sign in · CoMSCA';
+    document.title = `Sign in · ${BRAND.appName}`;
     hideLock();
     renderLogin(app, () => { skipLock = true; boot(); });
     return;

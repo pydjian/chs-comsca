@@ -2,7 +2,7 @@
   "id": "./",
   "name": "CoMSCA — Cabalinadan High School",
   "short_name": "CoMSCA",
-  "description": "Community Managed Savings and Credit Association: savings, loans, collections and reports for Cabalinadan High School.",
+  "description": "Community-Managed Savings and Credit Association: savings, loans, collections and reports for Cabalinadan High School.",
   "lang": "en-PH",
   "dir": "ltr",
   "start_url": "./index.html?source=pwa",

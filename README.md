@@ -129,4 +129,8 @@ node tests/e2e.mjs   # drives the real interface in Chromium against the same mi
 See `CONTRIBUTING.md`: branch → pull request → green checks → merge. `.github/workflows/test.yml` runs the database tests and the browser tests for you.
 
 ## Licence
-MIT; see `LICENSE`. © 2026 Wilfred John C. Ortinero.
+Source-available, all rights reserved. © 2026 Wilfred John C. Ortinero. See `LICENSE`.
+Other schools or organisations need written permission first: sign the one-page `docs/SCHOOL-AGREEMENT.md` (software provided as-is; the developer is the optional support contact). Third-party parts keep their own licences: `THIRD-PARTY-NOTICES.md`.
+
+## Setting up for another school
+See `docs/SETUP-FOR-ANOTHER-SCHOOL.md`. In short: one separate copy per school (its own Supabase project and GitHub Pages site); the school's name and logo are set in the `BRAND` block of `js/config.js`, then `node scripts/apply-brand.mjs`.

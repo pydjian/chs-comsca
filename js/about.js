@@ -1,9 +1,10 @@
 /* About CoMSCA: version, who to contact, the privacy notice and the Help page.
    These open as pop-ups so they work on the sign-in screen too (no account needed). */
+import { BRAND } from './brand.js';
 import { esc, modal, icon, printPage } from './ui.js';
 
 export const DEVELOPER = { name: 'Wilfred John C. Ortinero', phone: '+639263930728', phoneShown: '+63 926 393 0728', email: 'pydjian@gmail.com', facebook: 'facebook.com/pydjian' };
-export const SCHOOL = 'Cabalinadan High School';
+export const SCHOOL = BRAND.orgName;
 
 /** The build number is the service worker's cache name (comsca-chs-v67 → 67), so it can never drift from what is installed. */
 export async function appBuild() {

@@ -1,5 +1,6 @@
 /* Business operations. Every write is ONE rpc_* call: the database validates, posts the journal, updates the
    sub-ledger and writes the audit record in a single transaction, or none of it happens. */
+import { BRAND } from './brand.js';
 import { all, get, byIndex, uid, invalidate } from './db.js';
 import { rpc } from './supa.js';
 import { today, balances, resetLedgerCache } from './ledger.js';
@@ -13,7 +14,7 @@ const POLICY_MAP = {                 // UI name           → stored name
   dualControlThreshold: 'dual_control_threshold', digitalMethods: 'digital_methods', requireDigitalReference: 'require_digital_ref',
 };
 export const DEFAULT_POLICY = {
-  orgName: 'Cabalinadan High School CoMSCA', currency: 'PHP', shareValue: 10000, minContribution: 5000, maxContribution: 5_000_000,
+  orgName: BRAND.defaultAssociationName, currency: 'PHP', shareValue: 10000, minContribution: 5000, maxContribution: 5_000_000,
   cycleMonths: 12, loanInterestRatePct: 2, loanInterestMethod: 'flat', socialFundAmount: 5000, loanMaxMultiplier: 3, loanTermMonths: 12, loanGraceDays: 15, penaltyRatePct: 1,
   dividendPayoutPct: 70, emergencyLoanMax: 3_000_000, dualControlThreshold: 500_000, digitalMethods: ['GCash', 'Maya', 'Bank Transfer'], requireDigitalReference: true,
 };
