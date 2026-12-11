@@ -51,7 +51,7 @@ Open **SQL Editor** and run every file in `supabase/migrations/`, **one at a tim
 | 0031 | Optional rule: administrators and treasurers must use two-step verification |
 | 0032 | Remembers the last backup in the database so every device shows the same reminder |
 
-When you update an existing installation, run only the files you have not run yet.
+When you update an existing installation, run only the files you have not run yet. `CHANGELOG.md` says which ones each release needs; `docs/UPDATING.md` has the steps.
 
 ### 3. Deploy the Edge Functions
 Install the [Supabase CLI](https://supabase.com/docs/guides/cli), then:
