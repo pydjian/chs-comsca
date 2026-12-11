@@ -1,5 +1,6 @@
 /* First-run setup wizard and sign-in screen. */
 
+import { BRAND } from '../brand.js';
 import { openHelp, openPrivacy } from '../about.js';
 import { esc, toast, icon, moneyField, parsePesos, centsToInput, alertBox, codeField, wireCodeField } from '../ui.js';
 import { completeMfaLogin, completeEnrollLogin, mfaEnroll, mfaCancelEnroll, login, logout, bootstrapAdmin } from '../auth.js';
@@ -79,7 +80,7 @@ export function renderSetup(root, onComplete) {
   function paint() {
     root.innerHTML = `
       <main class="auth-wrap"><form class="card auth-card wide" id="setupForm" novalidate>
-        <div class="auth-brand"><img class="seal" src="icons/logo-128.png" alt="" width="72" height="72"><h1>Set up CoMSCA</h1><small>Cabalinadan High School · Community Managed Savings &amp; Credit Association</small></div>
+        <div class="auth-brand"><img class="seal" src="icons/logo-128.png" alt="" width="72" height="72"><h1>Set up ${esc(BRAND.appName)}</h1><small>${esc(BRAND.orgName)} · ${esc(BRAND.assocName)}</small></div>
         ${stepper()}
         <div class="form-section" style="gap:1rem">${panes[state.step]()}</div>
         <p class="err" id="setupErr" role="alert"></p>
@@ -169,7 +170,7 @@ export function renderLogin(root, onSuccess) {
   let notice = ''; try { notice = sessionStorage.getItem('comsca.notice') || ''; sessionStorage.removeItem('comsca.notice'); } catch { /* ignore */ }
   root.innerHTML = `
     <main class="auth-wrap"><form class="card auth-card" id="loginForm" novalidate>
-      <div class="auth-brand"><img class="seal" src="icons/logo-128.png" alt="" width="72" height="72"><h1>CoMSCA</h1><small>Community-Managed Savings and Credit Association</small></div>
+      <div class="auth-brand"><img class="seal" src="icons/logo-128.png" alt="" width="72" height="72"><h1>${esc(BRAND.appName)}</h1><small>${esc(BRAND.assocName)}</small></div>
       ${notice ? `<div class="alert info" role="status">${esc(notice)}</div>` : ''}
       <label>Username<input name="username" autocomplete="username" required autocapitalize="none" spellcheck="false" autofocus></label>
       ${pwdField('pin', 'Password')}

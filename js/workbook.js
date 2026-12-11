@@ -1,5 +1,6 @@
 /* Turns the association's records into the sheets of one Excel workbook. Pure: give it the data sets, get rows back. */
 const peso = c => (c == null ? null : { money: Number(c) / 100 });
+import { BRAND } from './brand.js';
 const day = s => (s ? String(s).slice(0, 10) : '');
 const nz = v => (v == null ? '' : v);
 
@@ -18,7 +19,7 @@ export function workbookSheets(d, { exportedAt = new Date(), by = '' } = {}) {
   const sheets = [];
   sheets.push({ name: 'About', widths: [28, 70], rows: [
     ['CoMSCA records export', ''],
-    ['Cabalinadan High School', ''],
+    [BRAND.orgName, ''],
     ['Exported', exportedAt.toISOString().replace('T', ' ').slice(0, 19) + ' UTC'], ['Exported by', by],
     ['Amounts', 'Pesos. Savings “withdrawal” rows reduce a balance. Reversed entries are listed and marked.'],
     ['Sheets', 'Members, Member summary, Savings, Loans, Loan schedule, Loan payments, Social Fund, Social Fund requests, Expenses, Dividends, Cycles, Ledger, Audit trail'],
